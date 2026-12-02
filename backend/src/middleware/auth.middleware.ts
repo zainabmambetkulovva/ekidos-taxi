@@ -37,3 +37,15 @@ export const authorizeRoles = (...roles: string[]) => {
     next();
   };
 };
+
+/** Админ же диспетчер (водитель/клиент эмес) */
+export const isStaff = (user?: { role?: string } | null): boolean =>
+  !!user && !!user.role && user.role !== 'DRIVER' && user.role !== 'CLIENT';
+
+/** authenticateToken'дон кийин колдонулат: админ/диспетчер гана */
+export const requireStaff = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (!isStaff(req.user)) {
+    return res.status(403).json({ error: 'Access denied. Insufficient permissions.' });
+  }
+  next();
+};

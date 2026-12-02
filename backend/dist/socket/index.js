@@ -1,7 +1,11 @@
 "use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.forgetDriverLocationInfo = forgetDriverLocationInfo;
 exports.setupSocketHandlers = setupSocketHandlers;
+const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const server_1 = require("../server");
 const presence_1 = require("../lib/presence");
 const orders_1 = require("../lib/orders");
@@ -35,11 +39,33 @@ function forgetDriverLocationInfo(driverId) {
 function setupSocketHandlers(io) {
     // Track socket → driverId mapping (логдор үчүн)
     const socketToDriver = new Map();
+    // Токен болсо — ким экенин аныктайбыз (токенсиз эски колдонмолор да туташа берет)
+    io.use((socket, next) => {
+        const token = socket.handshake.auth?.token;
+        if (token) {
+            try {
+                socket.data.user = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET || 'secret');
+            }
+            catch { }
+        }
+        next();
+    });
     io.on('connection', (socket) => {
         console.log(`🔌 Client connected: ${socket.id}`);
+        const user = () => socket.data.user;
+        const staff = () => !!user() && user().role !== 'DRIVER' && user().role !== 'CLIENT';
+        // Водитель окуялары: токен болсо — өзүнүн id'си гана. Токени жок эски колдонмолор бузулбасын деп уруксат.
+        const driverAllowed = (driverId) => {
+            if (!driverId)
+                return false;
+            const u = user();
+            if (!u)
+                return true;
+            return u.role === 'DRIVER' ? u.id === driverId : staff();
+        };
         // Driver joins their room
         socket.on('driver:join', (driverId) => {
-            if (!driverId)
+            if (!driverAllowed(driverId))
                 return;
             const room = `driver:${driverId}`;
             const alreadyJoined = socket.rooms.has(room);
@@ -57,13 +83,16 @@ function setupSocketHandlers(io) {
         });
         // Колдонмо экранда ачыкпы же фондобу (push жиберүү керекпи — ушуга жараша)
         socket.on('driver:visibility', (data) => {
-            if (!data?.driverId)
+            if (!driverAllowed(data?.driverId))
                 return;
             socket.join(`driver:${data.driverId}`);
             (0, presence_1.setSocketPresence)(socket.id, data.driverId, !!data.visible);
         });
         // Admin/Dispatcher joins
         socket.on('admin:join', (adminId) => {
+            // Админ бөлмөсүндө телефондор жана заказдар бар — админ/диспетчер токени менен гана
+            if (!staff())
+                return;
             socket.join('admin-room');
             console.log(`👨‍💼 Admin ${adminId} joined`);
         });
@@ -73,7 +102,7 @@ function setupSocketHandlers(io) {
         //  - статус жиберилбейт (ал driver:status-changed аркылуу келет — эски статус түстү бузбасын)
         socket.on('driver:location', async (data) => {
             try {
-                if (!data?.driverId || typeof data.lat !== 'number' || typeof data.lng !== 'number')
+                if (!driverAllowed(data?.driverId) || typeof data.lat !== 'number' || typeof data.lng !== 'number')
                     return;
                 if (!isFinite(data.lat) || !isFinite(data.lng))
                     return;
@@ -127,7 +156,7 @@ function setupSocketHandlers(io) {
         // Серверде OFFLINE болуп калса гана өзгөртөт; заказда болсо BUSY калат. Админге билдирүү спам жок.
         socket.on('driver:restore-status', async (data) => {
             try {
-                if (!data?.driverId || !['ONLINE', 'BUSY_PERSONAL'].includes(data.status))
+                if (!driverAllowed(data?.driverId) || !['ONLINE', 'BUSY_PERSONAL'].includes(data.status))
                     return;
                 const driver = await server_1.prisma.driver.findUnique({
                     where: { id: data.driverId },
@@ -156,6 +185,8 @@ function setupSocketHandlers(io) {
         // Driver status change
         socket.on('driver:status', async (data) => {
             try {
+                if (!driverAllowed(data?.driverId))
+                    return;
                 // Map BUSY_PERSONAL to BUSY_PERSONAL in DB, rest as before
                 const validStatuses = ['ONLINE', 'OFFLINE', 'BUSY', 'BUSY_PERSONAL'];
                 const status = validStatuses.includes(data.status) ? data.status : 'OFFLINE';
@@ -185,44 +216,11 @@ function setupSocketHandlers(io) {
                 console.error('Status update error:', error);
             }
         });
-        // New order broadcast
-        socket.on('order:new', (order) => {
-            // Send to all online drivers via socket
-            io.emit('order:available', order);
-            io.to('admin-room').emit('notification', {
-                title: 'New Order',
-                message: `New order #${order.orderNumber} created`,
-                type: 'new_order',
-            });
-            // Send PUSH notification to all online drivers (background/killed state)
-            const pushPayload = {
-                orderId: order.id || order.orderId || '',
-                orderNumber: order.orderNumber || '',
-                pickupAddress: order.pickupAddress || '',
-                destAddress: order.destAddress || '',
-                price: order.price || 0,
-                clientName: order.clientName || 'Клиент',
-                clientPhone: order.clientPhone || '',
-                type: 'new_order',
-            };
-            sendPushToAllOnlineDrivers(pushPayload).catch(err => {
-                console.error('Push notification error:', err);
-            });
-        });
-        // Driver accepts order (HTTP менен бирдей логика — атомдук, баланс текшерилет)
-        socket.on('order:accept', async (data) => {
-            try {
-                const result = await (0, orders_1.acceptOrder)(data?.orderId, data?.driverId);
-                if (!result.ok)
-                    socket.emit('order:accept-error', result.body);
-            }
-            catch (error) {
-                console.error('Order accept error:', error);
-            }
-        });
+        // order:new / order:accept / order:complete socket аркылуу кабыл алынбайт —
+        // колдонмо HTTP (токен менен текшерилген) колдонот. Бул жол текшерүүсүз заказ кабыл алууга мүмкүндүк берчү.
         // Driver rejects order
         socket.on('order:reject', (data) => {
-            if (data?.orderId && data?.driverId)
+            if (data?.orderId && data?.driverId && driverAllowed(data.driverId))
                 (0, orders_1.rejectOffer)(data.orderId, data.driverId);
             io.to('admin-room').emit('order:rejected', data);
             io.to('admin-room').emit('notification', {
@@ -231,20 +229,11 @@ function setupSocketHandlers(io) {
                 type: 'order_rejected',
             });
         });
-        // Order completed
-        socket.on('order:complete', async (data) => {
-            try {
-                const result = await (0, orders_1.completeOrder)(data?.orderId);
-                if (result.ok)
-                    io.to(`driver:${data.driverId}`).emit('order:completed-confirmation', result.order);
-            }
-            catch (error) {
-                console.error('Order complete error:', error);
-            }
-        });
         // Driver arrived at pickup point - notify client
         socket.on('driver:arrived', async (data) => {
             try {
+                if (!driverAllowed(data?.driverId))
+                    return;
                 const order = await server_1.prisma.order.findUnique({ where: { id: data.orderId } });
                 const driver = await server_1.prisma.driver.findUnique({
                     where: { id: data.driverId },
@@ -286,6 +275,9 @@ function setupSocketHandlers(io) {
             try {
                 if (!data.text || !data.text.trim())
                     return;
+                // Башка бирөөнүн атынан жазууга болбойт
+                if (!user() || user().id !== data.senderId)
+                    return;
                 const message = await server_1.prisma.chatMessage.create({
                     data: {
                         text: data.text.trim(),
@@ -309,6 +301,9 @@ function setupSocketHandlers(io) {
         // ===== DIRECT MESSAGES =====
         // User joins their personal DM room
         socket.on('dm:join', (userId) => {
+            // Жеке билдирүүлөр — өзүнүн бөлмөсүнө гана
+            if (!user() || user().id !== userId)
+                return;
             socket.join(`user:${userId}`);
             console.log(`💬 User ${userId} joined DM room`);
         });
@@ -318,6 +313,8 @@ function setupSocketHandlers(io) {
                 if (!data.text || !data.text.trim())
                     return;
                 if (!data.senderId || !data.receiverId)
+                    return;
+                if (!user() || user().id !== data.senderId)
                     return;
                 const conversationId = [data.senderId, data.receiverId].sort().join('_');
                 const message = await server_1.prisma.directMessage.create({
@@ -344,6 +341,8 @@ function setupSocketHandlers(io) {
         // Mark DM as read via socket
         socket.on('dm:read', async (data) => {
             try {
+                if (!user() || user().id !== data?.userId)
+                    return;
                 await server_1.prisma.directMessage.updateMany({
                     where: {
                         conversationId: data.conversationId,

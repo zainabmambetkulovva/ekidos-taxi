@@ -55,7 +55,7 @@ router.post('/calculate-price', async (req, res) => {
     }
 });
 // Get all orders
-router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const { status, driverId, search, page = '1', limit = '50', dateFrom, dateTo } = req.query;
         const where = {};
@@ -107,6 +107,10 @@ router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {
 router.get('/driver/:driverId', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const driverId = req.params.driverId;
+        // Водитель өзүнүн заказдарын гана көрөт
+        if (req.user?.role === 'DRIVER' && req.user.id !== driverId) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
         const { status } = req.query;
         const where = { driverId };
         if (status)
@@ -172,7 +176,7 @@ router.get('/:id/status', async (req, res) => {
 });
 // Get available orders for drivers (also returns online driver positions for client map)
 // Clear all pending orders (for testing)
-router.post('/clear-pending', async (req, res) => {
+router.post('/clear-pending', auth_middleware_1.authenticateToken, (0, auth_middleware_1.authorizeRoles)('ADMIN'), async (req, res) => {
     try {
         const result = await server_1.prisma.order.updateMany({
             where: { status: 'PENDING' },
@@ -185,7 +189,7 @@ router.post('/clear-pending', async (req, res) => {
     }
 });
 // Delete all COMPLETED and CANCELLED orders from DB (archive cleanup)
-router.delete('/clear-archive', async (req, res) => {
+router.delete('/clear-archive', auth_middleware_1.authenticateToken, (0, auth_middleware_1.authorizeRoles)('ADMIN'), async (req, res) => {
     try {
         // Delete payments first (FK constraint)
         await server_1.prisma.payment.deleteMany({
@@ -204,7 +208,7 @@ router.delete('/clear-archive', async (req, res) => {
     }
 });
 // Delete ALL orders and related data (full reset — drivers untouched)
-router.delete('/clear-all', async (req, res) => {
+router.delete('/clear-all', auth_middleware_1.authenticateToken, (0, auth_middleware_1.authorizeRoles)('ADMIN'), async (req, res) => {
     try {
         // 1. Delete all payments (FK)
         await server_1.prisma.payment.deleteMany({});
@@ -225,9 +229,10 @@ router.delete('/clear-all', async (req, res) => {
         return res.status(500).json({ error: 'Internal server error' });
     }
 });
-router.get('/driver/active', async (req, res) => {
+router.get('/driver/active', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
-        const driverId = req.query.driverId;
+        // Водитель — өзүнүкүн гана; админ — каалаган водительдикин
+        const driverId = req.user?.role === 'DRIVER' ? req.user.id : req.query.driverId;
         if (!driverId)
             return res.status(400).json({ error: 'driverId required' });
         const activeOrder = await server_1.prisma.order.findFirst({
@@ -388,9 +393,13 @@ router.post('/', async (req, res) => {
     }
 });
 // Accept order — баланстан 12 сом (00:00–07:00 — 14 сом) дароо алынат
-router.patch('/:id/accept', async (req, res) => {
+router.patch('/:id/accept', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
-        const result = await (0, orders_1.acceptOrder)(req.params.id, req.body.driverId);
+        // Водитель өзүнүн атынан гана кабыл алат (башка водительдин id'син жибере албайт)
+        const driverId = req.user?.role === 'DRIVER' ? req.user.id : req.body.driverId;
+        if (req.user?.role === 'CLIENT')
+            return res.status(403).json({ error: 'Access denied' });
+        const result = await (0, orders_1.acceptOrder)(req.params.id, driverId);
         if (!result.ok)
             return res.status(result.status).json(result.body);
         return res.json({ ...result.order, newBalance: result.balance });
@@ -403,6 +412,13 @@ router.patch('/:id/accept', async (req, res) => {
 // Complete order
 router.patch('/:id/complete', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
+        if (req.user?.role === 'CLIENT')
+            return res.status(403).json({ error: 'Access denied' });
+        if (req.user?.role === 'DRIVER') {
+            const own = await server_1.prisma.order.findUnique({ where: { id: req.params.id }, select: { driverId: true } });
+            if (own && own.driverId !== req.user.id)
+                return res.status(403).json({ error: 'Бул заказ сизде эмес' });
+        }
         const result = await (0, orders_1.completeOrder)(req.params.id);
         if (!result.ok)
             return res.status(result.status).json(result.body);
@@ -493,6 +509,12 @@ router.patch('/:id/cancel', auth_middleware_1.authenticateToken, async (req, res
         const order = await server_1.prisma.order.findUnique({ where: { id } });
         if (!order)
             return res.status(404).json({ error: 'Order not found' });
+        if (req.user?.role === 'CLIENT')
+            return res.status(403).json({ error: 'Access denied' });
+        // Водитель башка водительдин заказын отмена кыла албайт
+        if (req.user?.role === 'DRIVER' && order.driverId !== req.user.id) {
+            return res.status(403).json({ error: 'Бул заказ сизде эмес' });
+        }
         // Step 1 & 2: just return warning, don't cancel
         if (cancelStep === 1) {
             return res.json({ warning: true, step: 1, message: 'Заказ аяктаган жок! Чын эле отмена кыласызбы?' });
@@ -506,7 +528,7 @@ router.patch('/:id/cancel', auth_middleware_1.authenticateToken, async (req, res
             data: { status: 'CANCELLED', cancelledAt: new Date(), cancelledBy: req.user?.role === 'DRIVER' ? 'DRIVER' : 'DISPATCHER' },
         });
         (0, orders_1.stopDispatch)(id);
-        const blockDriverId = driverId || order.driverId;
+        const blockDriverId = req.user?.role === 'DRIVER' ? req.user.id : (driverId || order.driverId);
         // Диспетчер отмена кылса — водитель кайра бош (ONLINE) болот
         if (order.driverId && req.user?.role !== 'DRIVER') {
             await (0, orders_1.releaseDriver)(order.driverId, id);

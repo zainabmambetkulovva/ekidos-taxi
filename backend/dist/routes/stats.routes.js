@@ -5,7 +5,7 @@ const server_1 = require("../server");
 const auth_middleware_1 = require("../middleware/auth.middleware");
 const router = (0, express_1.Router)();
 // Get dashboard stats
-router.get('/dashboard', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/dashboard', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -39,7 +39,7 @@ router.get('/dashboard', auth_middleware_1.authenticateToken, async (req, res) =
     }
 });
 // Get chart data
-router.get('/charts', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/charts', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const today = new Date();
         const last7Days = new Date(today);
@@ -97,7 +97,7 @@ router.get('/charts', auth_middleware_1.authenticateToken, async (req, res) => {
     }
 });
 // Rating stats
-router.get('/rating', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/rating', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const today = new Date();
         today.setHours(0, 0, 0, 0);

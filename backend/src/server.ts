@@ -23,6 +23,7 @@ import dmRoutes from './routes/dm.routes';
 import pushRoutes from './routes/push.routes';
 import { setupSocketHandlers, forgetDriverLocationInfo } from './socket';
 import { dispatchPendingOrders } from './lib/orders';
+import { authenticateToken, requireStaff, AuthRequest } from './middleware/auth.middleware';
 
 dotenv.config();
 
@@ -64,6 +65,14 @@ app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   max: 2000,
   skip: (req) => req.method === 'PATCH' && /^\/drivers\/[^/]+\/location$/.test(req.path),
+}));
+
+// Заказ түзүүнү чектөө — бирөө миңдеген жасалма заказ жибере албасын (диспетчерге жетиштүү)
+app.use('/api/orders', rateLimit({
+  windowMs: 60 * 1000,
+  max: 40,
+  skip: (req) => !(req.method === 'POST' && (req.path === '/' || req.path === '')),
+  message: { error: 'Өтө көп заказ. Бир мүнөттөн кийин кайра аракет кылыңыз.' },
 }));
 
 app.use(express.json({ limit: '50mb' }));
@@ -113,9 +122,13 @@ app.post('/api/topup', async (req: Request, res: Response) => {
 });
 
 // GET /api/topup — admin panel
-app.get('/api/topup', async (req: Request, res: Response) => {
+app.get('/api/topup', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
+    // Водитель өзүнүн тарыхын гана көрөт; админ — баарын
+    const where: any = req.user?.role === 'DRIVER' ? { driverId: req.user.id } : {};
+    if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
     const requests = await prisma.topupRequest.findMany({
+      where,
       include: {
         driver: { select: { id: true, firstName: true, lastName: true, phone: true, balance: true, telegramId: true } },
       },
@@ -128,7 +141,7 @@ app.get('/api/topup', async (req: Request, res: Response) => {
 });
 
 // PATCH /api/topup/:id/approve — admin approves
-app.patch('/api/topup/:id/approve', async (req: Request, res: Response) => {
+app.patch('/api/topup/:id/approve', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
     const { amount } = req.body;
@@ -153,7 +166,7 @@ app.patch('/api/topup/:id/approve', async (req: Request, res: Response) => {
 });
 
 // PATCH /api/topup/:id/reject
-app.patch('/api/topup/:id/reject', async (req: Request, res: Response) => {
+app.patch('/api/topup/:id/reject', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
   try {
     await prisma.topupRequest.update({ where: { id: req.params.id as string }, data: { status: 'REJECTED' } });
     return res.json({ success: true });
@@ -228,7 +241,7 @@ app.post('/api/auth/callsign-login', async (req: Request, res: Response) => {
 });
 
 // ===== SAVE CALLSIGN (inline) =====
-app.patch('/api/drivers/:id/callsign', async (req: Request, res: Response) => {
+app.patch('/api/drivers/:id/callsign', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
   try {
     const { callsign } = req.body;
     const { id } = req.params;
@@ -568,6 +581,10 @@ ensureOptionsColumn();
 httpServer.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 EKIDOS TAXI Server running on 0.0.0.0:${PORT}`);
   console.log(`📡 Socket.IO ready`);
+
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'secret' || process.env.JWT_SECRET.length < 16) {
+    console.error('⚠️  JWT_SECRET коюлган эмес же өтө кыска! Railway Variables\'ке узун кокус JWT_SECRET кошуңуз — антпесе каалаган адам өзүн админ кылып көрсөтө алат.');
+  }
 
   // Кайсы базага туташканын жана таблицалар бар экенин текшерүү (пароль жазылбайт)
   try {

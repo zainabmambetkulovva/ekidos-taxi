@@ -11,6 +11,7 @@ const auth_middleware_1 = require("../middleware/auth.middleware");
 const tariff_1 = require("../lib/tariff");
 const socket_1 = require("../socket");
 const router = (0, express_1.Router)();
+const isStaffUser = (req) => !!req.user && req.user.role !== 'DRIVER' && req.user.role !== 'CLIENT';
 /** Generate random 8-char password: digits + uppercase */
 function generatePassword() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -23,6 +24,16 @@ function generatePassword() {
 // Get all drivers
 router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
+        // Водительге (чат үчүн) — паролсуз, телефонсуз, балансыз кыска тизме гана
+        if (req.user?.role === 'DRIVER' || req.user?.role === 'CLIENT') {
+            const list = await server_1.prisma.driver.findMany({
+                where: { accountStatus: { not: 'ARCHIVED' } },
+                select: { id: true, firstName: true, lastName: true, callsign: true, status: true },
+                orderBy: { createdAt: 'desc' },
+                take: 500,
+            });
+            return res.json({ drivers: list, total: list.length, page: 1, limit: list.length });
+        }
         const { status, accountStatus, search, page = '1', limit = '50' } = req.query;
         const where = {};
         if (status)
@@ -62,7 +73,7 @@ router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {
     }
 });
 // Search drivers by callsign (for admin balance topup)
-router.get('/search/callsign', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/search/callsign', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const { q } = req.query;
         if (!q || q.trim().length === 0) {
@@ -94,7 +105,7 @@ router.get('/search/callsign', auth_middleware_1.authenticateToken, async (req, 
     }
 });
 // Get all online/busy drivers with status info (for driver map — see other drivers)
-router.get('/online-with-status', async (req, res) => {
+router.get('/online-with-status', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const drivers = await server_1.prisma.driver.findMany({
             where: {
@@ -134,7 +145,7 @@ router.get('/:id/public', async (req, res) => {
         const id = req.params.id;
         const driver = await server_1.prisma.driver.findUnique({
             where: { id },
-            select: { firstName: true, lastName: true, phone: true, latitude: true, longitude: true, vehicle: true, balance: true, callsign: true },
+            select: { firstName: true, lastName: true, phone: true, latitude: true, longitude: true, vehicle: true, callsign: true },
         });
         if (!driver)
             return res.status(404).json({ error: 'Driver not found' });
@@ -148,13 +159,19 @@ router.get('/:id/public', async (req, res) => {
 router.get('/:id', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const id = req.params.id;
+        // Водитель өзүнүн маалыматын гана көрөт
+        if (!isStaffUser(req) && req.user?.id !== id)
+            return res.status(403).json({ error: 'Access denied' });
         const driver = await server_1.prisma.driver.findUnique({
             where: { id },
             include: { vehicle: true, documents: true, orders: { take: 20, orderBy: { createdAt: 'desc' } } },
         });
         if (!driver)
             return res.status(404).json({ error: 'Driver not found' });
-        return res.json(driver);
+        const { password, ...safe } = driver;
+        if (!isStaffUser(req))
+            delete safe.displayPassword;
+        return res.json(JSON.parse(JSON.stringify(safe, (_, v) => typeof v === 'bigint' ? v.toString() : v)));
     }
     catch (error) {
         return res.status(500).json({ error: 'Internal server error' });
@@ -232,7 +249,7 @@ router.post('/', auth_middleware_1.authenticateToken, (0, auth_middleware_1.auth
     }
 });
 // Update driver
-router.put('/:id', auth_middleware_1.authenticateToken, async (req, res) => {
+router.put('/:id', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const id = req.params.id;
         const { firstName, lastName, middleName, birthDate, phone, whatsappNumber, passportNumber, passportPhoto, licenseNumber, licensePhoto, techPassportNumber, techPassportPhoto, driverPhoto, notes, accountStatus, vehicleBrand, vehicleModel, vehicleYear, vehicleColor, plateNumber, insuranceNumber, telegramId, callsign, blockedUntil, balance, } = req.body;
@@ -367,9 +384,11 @@ router.delete('/:id/permanent', auth_middleware_1.authenticateToken, (0, auth_mi
     }
 });
 // Update driver location (from driver app GPS)
-router.patch('/:id/location', async (req, res) => {
+router.patch('/:id/location', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const id = req.params.id;
+        if (req.user?.role === 'DRIVER' && req.user.id !== id)
+            return res.status(403).json({ error: 'Access denied' });
         const { latitude, longitude } = req.body;
         if (latitude == null || longitude == null) {
             return res.status(400).json({ error: 'latitude and longitude required' });
@@ -388,6 +407,8 @@ router.patch('/:id/location', async (req, res) => {
 router.patch('/:id/status', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const id = req.params.id;
+        if (!isStaffUser(req) && req.user?.id !== id)
+            return res.status(403).json({ error: 'Access denied' });
         const { status } = req.body;
         const driver = await server_1.prisma.driver.update({ where: { id }, data: { status } });
         return res.json(driver);
