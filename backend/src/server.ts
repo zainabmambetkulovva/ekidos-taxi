@@ -569,6 +569,34 @@ httpServer.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 EKIDOS TAXI Server running on 0.0.0.0:${PORT}`);
   console.log(`📡 Socket.IO ready`);
 
+  // Кайсы базага туташканын жана таблицалар бар экенин текшерүү (пароль жазылбайт)
+  try {
+    const describe = (raw?: string) => {
+      if (!raw) return '(жок)';
+      try {
+        const u = new URL(raw);
+        return `${u.username || '?'}@${u.hostname}:${u.port || '5432'}/${u.pathname.replace('/', '') || '?'}`;
+      } catch {
+        return '(окулбады)';
+      }
+    };
+    console.log(`🗄  DATABASE_URL → ${describe(process.env.DATABASE_URL)}`);
+    console.log(`🗄  DIRECT_URL   → ${describe(process.env.DIRECT_URL)}`);
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('orders', 'drivers', 'admins')`,
+    );
+    const found = rows.map(r => r.table_name).sort();
+    if (found.length < 3) {
+      console.error(`❌ БАЗАДА ТАБЛИЦАЛАР ЖОК (табылганы: ${found.join(', ') || 'эч нерсе'}). ` +
+        `DATABASE_URL маалыматтар турган базаны көрсөтпөй жатат — Railway Variables'тен DATABASE_URL жана DIRECT_URL бир эле базабы, текшериңиз.`);
+    } else {
+      const [drivers, orders] = await Promise.all([prisma.driver.count(), prisma.order.count()]);
+      console.log(`✅ База туура: ${drivers} водитель, ${orders} заказ`);
+    }
+  } catch (e: any) {
+    console.error('❌ Базаны текшерүү катасы:', e?.message);
+  }
+
   // One-time fix: reset Исхак's corrupted balance to 1000
   try {
     const iskhak = await prisma.driver.findUnique({
