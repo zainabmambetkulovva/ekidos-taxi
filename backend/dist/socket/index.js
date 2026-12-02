@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.forgetDriverLocationInfo = forgetDriverLocationInfo;
 exports.setupSocketHandlers = setupSocketHandlers;
 const server_1 = require("../server");
 const presence_1 = require("../lib/presence");
@@ -12,6 +13,24 @@ try {
 }
 catch (e) {
     console.error('Push module failed to load in socket:', e);
+}
+const LOCATION_DB_EVERY_MS = 10000;
+const LOCATION_BROADCAST_MIN_MS = 3000;
+const LOCATION_BROADCAST_IDLE_MS = 15000;
+// Водительдердин акыркы жайгашкан жери (эс тутумда) — ар бир GPS үчүн базага барбоо үчүн
+const locationState = new Map();
+function distanceMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLng = (lng2 - lng1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+/** Водительдин аты/позывному/телефону өзгөргөндө (мис. админ түзөткөндө) кэшти тазалоо */
+function forgetDriverLocationInfo(driverId) {
+    const st = locationState.get(driverId);
+    if (st)
+        st.info = null;
 }
 function setupSocketHandlers(io) {
     // Track socket → driverId mapping (логдор үчүн)
@@ -48,27 +67,54 @@ function setupSocketHandlers(io) {
             socket.join('admin-room');
             console.log(`👨‍💼 Admin ${adminId} joined`);
         });
-        // Driver location update — 1 запрос, 1 broadcast
+        // Driver location update — тездик үчүн чектелген:
+        //  - башкаларга таратуу: водитель боюнча 3 секундда 1 жолудан көп эмес (жылбаса — 15 сек)
+        //  - базага жазуу: водитель боюнча 10 секундда 1 жолу
+        //  - статус жиберилбейт (ал driver:status-changed аркылуу келет — эски статус түстү бузбасын)
         socket.on('driver:location', async (data) => {
             try {
                 if (!data?.driverId || typeof data.lat !== 'number' || typeof data.lng !== 'number')
                     return;
-                const driver = await server_1.prisma.driver.update({
-                    where: { id: data.driverId },
-                    data: {
-                        latitude: data.lat,
-                        longitude: data.lng,
-                        lastLocationUpdate: new Date(),
-                    },
-                    select: { status: true, firstName: true, lastName: true, callsign: true, phone: true },
-                });
-                // Админ жана башка водительдер (io.emit admin-room'ду да камтыйт)
+                if (!isFinite(data.lat) || !isFinite(data.lng))
+                    return;
+                const now = Date.now();
+                const prev = locationState.get(data.driverId);
+                // Маалыматты эстеп калабыз — кийинки жазууда колдонулат
+                const state = prev || { lat: 0, lng: 0, sentAt: 0, dbAt: 0, info: null, infoAt: 0 };
+                const moved = prev ? distanceMeters(prev.lat, prev.lng, data.lat, data.lng) : Infinity;
+                state.lat = data.lat;
+                state.lng = data.lng;
+                locationState.set(data.driverId, state);
+                // 1) Базага (10 сек сайын)
+                if (now - state.dbAt >= LOCATION_DB_EVERY_MS) {
+                    state.dbAt = now;
+                    server_1.prisma.driver.update({
+                        where: { id: data.driverId },
+                        data: { latitude: data.lat, longitude: data.lng, lastLocationUpdate: new Date() },
+                    }).catch(e => console.error('Location DB error:', e?.message));
+                }
+                // 2) Таратуу (3 сек сайын, же 15 сек сайын жылбаса)
+                const since = now - state.sentAt;
+                if (since < LOCATION_BROADCAST_MIN_MS)
+                    return;
+                if (moved < 10 && since < LOCATION_BROADCAST_IDLE_MS)
+                    return;
+                state.sentAt = now;
+                if (!state.info || now - state.infoAt > 5 * 60 * 1000) {
+                    state.info = await server_1.prisma.driver.findUnique({
+                        where: { id: data.driverId },
+                        select: { firstName: true, lastName: true, callsign: true, phone: true },
+                    });
+                    state.infoAt = now;
+                }
+                const info = state.info || {};
                 io.emit('driver:location-updated', {
-                    ...data,
-                    status: driver.status,
-                    name: `${driver.firstName} ${driver.lastName}`,
-                    callsign: driver.callsign || '',
-                    phone: driver.phone || '',
+                    driverId: data.driverId,
+                    lat: data.lat,
+                    lng: data.lng,
+                    name: `${info.firstName || ''} ${info.lastName || ''}`.trim(),
+                    callsign: info.callsign || '',
+                    phone: info.phone || '',
                 });
                 // Broadcast to all clients watching this driver (via active order)
                 io.emit('driver:location-live', { driverId: data.driverId, lat: data.lat, lng: data.lng });

@@ -116,14 +116,16 @@ export default function DriverOrdersPage() {
     socket.on('order:incoming', onIncoming);
 
     // Order taken by another driver — remove from list
-    socket.on('order:taken', ({ orderId }: { orderId: string }) => {
+    const onTaken = ({ orderId }: { orderId: string }) => {
       setOrders(prev => prev.filter(o => o.id !== orderId));
-    });
+    };
+    socket.on('order:taken', onTaken);
 
     // Order expired (timeout) — remove from list
-    socket.on('order:expired', ({ orderId }: { orderId: string }) => {
+    const onExpired = ({ orderId }: { orderId: string }) => {
       setOrders(prev => prev.filter(o => o.id !== orderId));
-    });
+    };
+    socket.on('order:expired', onExpired);
 
     // Диспетчер отмена кылды — тизмеден алып салабыз
     const onCancelled = ({ orderId }: { orderId: string }) => {
@@ -141,8 +143,8 @@ export default function DriverOrdersPage() {
     return () => {
       clearInterval(fetchIv);
       socket.off('order:incoming', onIncoming);
-      socket.off('order:taken');
-      socket.off('order:expired');
+      socket.off('order:taken', onTaken);
+      socket.off('order:expired', onExpired);
       socket.off('order:cancelled', onCancelled);
     };
   }, []);

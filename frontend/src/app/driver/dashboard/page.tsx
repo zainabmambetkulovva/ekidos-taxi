@@ -242,32 +242,39 @@ export default function DriverHomePage() {
     if (!driverId) return;
 
     let watchId: number | null = null;
+    // Тездик үчүн: ар бир GPS өзгөрүүсүн эмес — 5 сек сайын (15 м жылса), жылбаса 30 сек сайын жиберебиз
+    let last: { lat: number; lng: number; at: number } | null = null;
+    let latest: { lat: number; lng: number } | null = null;
+    const movedMeters = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+      const dLat = (b.lat - a.lat) * 111320;
+      const dLng = (b.lng - a.lng) * 111320 * Math.cos(a.lat * Math.PI / 180);
+      return Math.sqrt(dLat * dLat + dLng * dLng);
+    };
+    const send = (force = false) => {
+      if (!latest) return;
+      const now = Date.now();
+      if (!force && last) {
+        const since = now - last.at;
+        if (since < 5000) return;
+        if (since < 30000 && movedMeters(last, latest) < 15) return;
+      }
+      last = { ...latest, at: now };
+      socket.emit('driver:location', { driverId, lat: latest.lat, lng: latest.lng });
+    };
 
-    // Send location every position change
     if (navigator.geolocation) {
       watchId = navigator.geolocation.watchPosition(
         (pos) => {
-          const { latitude, longitude } = pos.coords;
-          socket.emit('driver:location', { driverId, lat: latitude, lng: longitude });
+          latest = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          send(!last);
         },
         () => {},
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
       );
     }
 
-    // Also send periodically via API (backup)
-    const iv = setInterval(() => {
-      navigator.geolocation?.getCurrentPosition(
-        (pos) => {
-          const { latitude, longitude } = pos.coords;
-          socket.emit('driver:location', { driverId, lat: latitude, lng: longitude });
-          // Also save to backend directly
-          api.patch(`/drivers/${driverId}/location`, { latitude, longitude }).catch(() => {});
-        },
-        () => {},
-        { enableHighAccuracy: true }
-      );
-    }, 10000); // every 10s
+    // Жылбай турса да 30 сек сайын акыркы жерди кайталайбыз (жаңы GPS суроосуз)
+    const iv = setInterval(() => send(), 30000);
 
     return () => {
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);

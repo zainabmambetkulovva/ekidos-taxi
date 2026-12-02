@@ -9,6 +9,7 @@ const server_1 = require("../server");
 const server_2 = require("../server");
 const auth_middleware_1 = require("../middleware/auth.middleware");
 const tariff_1 = require("../lib/tariff");
+const socket_1 = require("../socket");
 const router = (0, express_1.Router)();
 /** Generate random 8-char password: digits + uppercase */
 function generatePassword() {
@@ -290,6 +291,7 @@ router.put('/:id', auth_middleware_1.authenticateToken, async (req, res) => {
         if (balance !== undefined) {
             server_2.io.to(`driver:${id}`).emit('balance:updated', { balance: driver.balance });
         }
+        (0, socket_1.forgetDriverLocationInfo)(id);
         const updated = await server_1.prisma.driver.findUnique({ where: { id }, include: { vehicle: true } });
         return res.json(JSON.parse(JSON.stringify(updated, (_, v) => typeof v === 'bigint' ? v.toString() : v)));
     }

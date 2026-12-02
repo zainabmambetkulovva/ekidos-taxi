@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
+import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
@@ -20,7 +21,7 @@ import adminRoutes from './routes/admin.routes';
 import chatRoutes from './routes/chat.routes';
 import dmRoutes from './routes/dm.routes';
 import pushRoutes from './routes/push.routes';
-import { setupSocketHandlers } from './socket';
+import { setupSocketHandlers, forgetDriverLocationInfo } from './socket';
 import { dispatchPendingOrders } from './lib/orders';
 
 dotenv.config();
@@ -47,6 +48,8 @@ export const io = new Server(httpServer, {
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: true, credentials: true }));
+// Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
+app.use(compression());
 
 const loginLimiter = rateLimit({
   windowMs: 60 * 1000, max: 5,
@@ -230,6 +233,7 @@ app.patch('/api/drivers/:id/callsign', async (req: Request, res: Response) => {
     const { callsign } = req.body;
     const { id } = req.params;
     await prisma.driver.update({ where: { id: id as string }, data: { callsign: callsign || null } });
+    forgetDriverLocationInfo(id as string);
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Internal server error' });

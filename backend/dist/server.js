@@ -41,6 +41,7 @@ const express_1 = __importDefault(require("express"));
 const http_1 = require("http");
 const socket_io_1 = require("socket.io");
 const cors_1 = __importDefault(require("cors"));
+const compression_1 = __importDefault(require("compression"));
 const helmet_1 = __importDefault(require("helmet"));
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const dotenv_1 = __importDefault(require("dotenv"));
@@ -79,6 +80,8 @@ exports.io = new socket_io_1.Server(httpServer, {
 app.set('trust proxy', 1);
 app.use((0, helmet_1.default)({ contentSecurityPolicy: false }));
 app.use((0, cors_1.default)({ origin: true, credentials: true }));
+// Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
+app.use((0, compression_1.default)());
 const loginLimiter = (0, express_rate_limit_1.default)({
     windowMs: 60 * 1000, max: 5,
     message: { error: 'Слишком много попыток. Подождите 1 минуту.' },
@@ -252,6 +255,7 @@ app.patch('/api/drivers/:id/callsign', async (req, res) => {
         const { callsign } = req.body;
         const { id } = req.params;
         await exports.prisma.driver.update({ where: { id: id }, data: { callsign: callsign || null } });
+        (0, socket_1.forgetDriverLocationInfo)(id);
         return res.json({ success: true });
     }
     catch (error) {

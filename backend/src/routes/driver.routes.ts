@@ -4,6 +4,7 @@ import { prisma } from '../server';
 import { io } from '../server';
 import { authenticateToken, authorizeRoles, AuthRequest } from '../middleware/auth.middleware';
 import { getCommissionAmount } from '../lib/tariff';
+import { forgetDriverLocationInfo } from '../socket';
 
 const router = Router();
 
@@ -315,6 +316,7 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res: Response) =>
     if (balance !== undefined) {
       io.to(`driver:${id}`).emit('balance:updated', { balance: driver.balance });
     }
+    forgetDriverLocationInfo(id);
 
     const updated = await prisma.driver.findUnique({ where: { id }, include: { vehicle: true } });
     return res.json(JSON.parse(
