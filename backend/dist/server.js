@@ -47,7 +47,7 @@ const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const dotenv_1 = __importDefault(require("dotenv"));
 const client_1 = require("@prisma/client");
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
-const driver_routes_1 = __importDefault(require("./routes/driver.routes"));
+const driver_routes_1 = __importStar(require("./routes/driver.routes"));
 const order_routes_1 = __importDefault(require("./routes/order.routes"));
 const client_routes_1 = __importDefault(require("./routes/client.routes"));
 const stats_routes_1 = __importDefault(require("./routes/stats.routes"));
@@ -568,7 +568,23 @@ async function ensureOptionsColumn() {
         console.error('Migration options column error:', e);
     }
 }
-ensureOptionsColumn();
+ensureOptionsColumn().then(setAllDriversPassword);
+// ===== Бардык водительдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
+async function setAllDriversPassword() {
+    const MARK = 'migr_driver_password_234756';
+    try {
+        const done = await exports.prisma.appSecret.findUnique({ where: { key: MARK } });
+        if (done)
+            return;
+        const hash = await bcrypt_1.default.hash(driver_routes_1.DRIVER_PASSWORD, 10);
+        const res = await exports.prisma.driver.updateMany({ data: { password: hash, displayPassword: driver_routes_1.DRIVER_PASSWORD } });
+        await exports.prisma.appSecret.create({ data: { key: MARK, value: new Date().toISOString() } });
+        console.log(`🔑 Бардык водительдерге (${res.count}) бирдей пароль коюлду`);
+    }
+    catch (e) {
+        console.error('Driver password migration error:', e?.message);
+    }
+}
 // ===== END AUTO MIGRATION =====
 // @ts-ignore
 httpServer.listen(PORT, '0.0.0.0', async () => {

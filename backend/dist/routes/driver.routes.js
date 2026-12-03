@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.DRIVER_PASSWORD = void 0;
 const express_1 = require("express");
 const bcrypt_1 = __importDefault(require("bcrypt"));
 const server_1 = require("../server");
@@ -12,14 +13,10 @@ const tariff_1 = require("../lib/tariff");
 const socket_1 = require("../socket");
 const router = (0, express_1.Router)();
 const isStaffUser = (req) => !!req.user && req.user.role !== 'DRIVER' && req.user.role !== 'CLIENT';
-/** Generate random 8-char password: digits + uppercase */
+/** Бардык водительдер үчүн бирдей пароль (жаңы кошулганда жана сброс кылганда) */
+exports.DRIVER_PASSWORD = '234756';
 function generatePassword() {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    let pw = '';
-    for (let i = 0; i < 8; i++) {
-        pw += chars[Math.floor(Math.random() * chars.length)];
-    }
-    return pw;
+    return exports.DRIVER_PASSWORD;
 }
 // Get all drivers
 router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {

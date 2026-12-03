@@ -9,7 +9,7 @@ import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 
 import authRoutes from './routes/auth.routes';
-import driverRoutes from './routes/driver.routes';
+import driverRoutes, { DRIVER_PASSWORD } from './routes/driver.routes';
 import orderRoutes from './routes/order.routes';
 import clientRoutes from './routes/client.routes';
 import statsRoutes from './routes/stats.routes';
@@ -574,7 +574,22 @@ async function ensureOptionsColumn() {
     console.error('Migration options column error:', e);
   }
 }
-ensureOptionsColumn();
+ensureOptionsColumn().then(setAllDriversPassword);
+
+// ===== Бардык водительдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
+async function setAllDriversPassword() {
+  const MARK = 'migr_driver_password_234756';
+  try {
+    const done = await prisma.appSecret.findUnique({ where: { key: MARK } });
+    if (done) return;
+    const hash = await bcrypt.hash(DRIVER_PASSWORD, 10);
+    const res = await prisma.driver.updateMany({ data: { password: hash, displayPassword: DRIVER_PASSWORD } });
+    await prisma.appSecret.create({ data: { key: MARK, value: new Date().toISOString() } });
+    console.log(`🔑 Бардык водительдерге (${res.count}) бирдей пароль коюлду`);
+  } catch (e: any) {
+    console.error('Driver password migration error:', e?.message);
+  }
+}
 // ===== END AUTO MIGRATION =====
 
 // @ts-ignore

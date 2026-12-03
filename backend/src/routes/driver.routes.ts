@@ -10,14 +10,10 @@ const router = Router();
 
 const isStaffUser = (req: AuthRequest) => !!req.user && req.user.role !== 'DRIVER' && req.user.role !== 'CLIENT';
 
-/** Generate random 8-char password: digits + uppercase */
+/** Бардык водительдер үчүн бирдей пароль (жаңы кошулганда жана сброс кылганда) */
+export const DRIVER_PASSWORD = '234756';
 function generatePassword(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let pw = '';
-  for (let i = 0; i < 8; i++) {
-    pw += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return pw;
+  return DRIVER_PASSWORD;
 }
 
 // Get all drivers
