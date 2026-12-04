@@ -152,7 +152,7 @@ export default function IncomingOrderOverlay() {
     <>
       {/* FULLSCREEN INCOMING ORDER */}
       {incomingOrder && (
-        <div className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center p-4">
+        <div className="fixed inset-0 z-[10001] bg-black flex flex-col items-center justify-center p-4">
           {/* Timer circle */}
           <div className="relative w-24 h-24 mb-6">
             <svg viewBox="0 0 100 100" className="w-full h-full -rotate-90">

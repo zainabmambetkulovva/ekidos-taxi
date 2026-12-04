@@ -162,8 +162,9 @@ export function setupSocketHandlers(io: Server) {
       }
     });
 
-    // Телефон кайра ачылганда линия статусун калыбына келтирүү.
-    // Серверде OFFLINE болуп калса гана өзгөртөт; заказда болсо BUSY калат. Админге билдирүү спам жок.
+    // Телефондогу линия статусун серверге шайкештөө (кайра туташканда, экран ачылганда, 30 сек сайын).
+    // Телефон — чындык булагы: серверде башкача болуп калса (статус жоголгон / авто-оффлайн) — оңдойбуз.
+    // Заказда болсо — BUSY (кызыл) калат. Өзгөрүү жок болсо базага жазылбайт, админге билдирүү жок.
     socket.on('driver:restore-status', async (data: { driverId: string; status: string }) => {
       try {
         if (!driverAllowed(data?.driverId) || !['ONLINE', 'BUSY_PERSONAL'].includes(data.status)) return;
@@ -171,34 +172,44 @@ export function setupSocketHandlers(io: Server) {
           where: { id: data.driverId },
           select: { status: true, accountStatus: true },
         });
-        if (!driver || driver.accountStatus !== 'ACTIVE' || driver.status !== 'OFFLINE') return;
+        if (!driver || driver.accountStatus !== 'ACTIVE') return;
 
         const activeOrder = await prisma.order.findFirst({
           where: { driverId: data.driverId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } },
           select: { id: true },
         });
         const status = activeOrder ? 'BUSY' : data.status;
+        if (driver.status === status) return;
+        // Заказы жок "BUSY" — заказ бүткөндө completeOrder өзү ONLINE кылат; бул жерде гана калган учур
         const updated = await prisma.driver.updateMany({
-          where: { id: data.driverId, status: 'OFFLINE' },
+          where: { id: data.driverId, status: driver.status },
           data: { status },
         });
         if (updated.count > 0) {
           io.emit('driver:status-changed', { driverId: data.driverId, status });
-          console.log(`🔁 Driver ${data.driverId} status restored → ${status}`);
+          console.log(`🔁 Driver ${data.driverId} status synced ${driver.status} → ${status}`);
         }
       } catch (error) {
         console.error('Restore status error:', error);
       }
     });
 
-    // Driver status change
+    // Driver status change ("Выйти на линию" / "Занят" / "Завершить линию" баскычтары)
     socket.on('driver:status', async (data: { driverId: string; status: string }) => {
       try {
         if (!driverAllowed(data?.driverId)) return;
-        // Map BUSY_PERSONAL to BUSY_PERSONAL in DB, rest as before
         const validStatuses = ['ONLINE', 'OFFLINE', 'BUSY', 'BUSY_PERSONAL'];
-        const status = validStatuses.includes(data.status) ? data.status : 'OFFLINE';
-        
+        let status = validStatuses.includes(data.status) ? data.status : 'OFFLINE';
+
+        // Колунда заказ бар водитель "линияда"/"занят" басса — картада КЫЗЫЛ (заказда) калат
+        if (status === 'ONLINE' || status === 'BUSY_PERSONAL') {
+          const activeOrder = await prisma.order.findFirst({
+            where: { driverId: data.driverId, status: { in: ['ASSIGNED', 'IN_PROGRESS'] } },
+            select: { id: true },
+          });
+          if (activeOrder) status = 'BUSY';
+        }
+
         await Promise.all([
           prisma.driver.update({
             where: { id: data.driverId },
@@ -213,9 +224,9 @@ export function setupSocketHandlers(io: Server) {
         ]);
 
         // Admin + бардык водительдер картада дароо көрсүн
-        io.emit('driver:status-changed', { ...data, status });
+        io.emit('driver:status-changed', { driverId: data.driverId, status });
         io.to('admin-room').emit('notification', {
-          title: status === 'ONLINE' ? 'Линияга чыкты' : 
+          title: status === 'ONLINE' ? 'Линияга чыкты' :
                  status === 'BUSY_PERSONAL' ? 'По делам' :
                  status === 'OFFLINE' ? 'Линияны бүтүрдү' : 'Статус өзгөрдү',
           message: `Driver status: ${status}`,

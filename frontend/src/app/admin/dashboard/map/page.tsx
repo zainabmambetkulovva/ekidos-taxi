@@ -90,7 +90,7 @@ export default function LiveMapPage() {
   const { data: driversData } = useQuery({
     queryKey: ['map-drivers'],
     queryFn: async () => (await api.get('/drivers', { params: { limit: 500 } })).data,
-    refetchInterval: 30000,
+    refetchInterval: 15000,
   });
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({
@@ -116,9 +116,21 @@ export default function LiveMapPage() {
   // Realtime: GPS жана статус — картаны кайра жүктөбөй түз жаңыртабыз
   useEffect(() => {
     const socket = connectSocket();
-    const join = () => socket.emit('admin:join', 'map');
-    join();
+    // Байланыш үзүлүп кайра туташканда / бет кайра ачылганда — өткөрүп жиберилген өзгөрүүлөрдү дароо алабыз
+    const resync = () => {
+      queryClient.invalidateQueries({ queryKey: ['map-drivers'] });
+      queryClient.invalidateQueries({ queryKey: ['map-orders'] });
+    };
+    let firstConnect = true;
+    const join = () => {
+      socket.emit('admin:join', 'map');
+      if (!firstConnect) resync();
+      firstConnect = false;
+    };
+    if (socket.connected) join();
     socket.on('connect', join);
+    const onVisible = () => { if (document.visibilityState === 'visible') resync(); };
+    document.addEventListener('visibilitychange', onVisible);
 
     let ordersTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshOrders = () => {
@@ -172,6 +184,7 @@ export default function LiveMapPage() {
       if (ordersTimer) clearTimeout(ordersTimer);
       if (locTimer) clearTimeout(locTimer);
       socket.off('connect', join);
+      document.removeEventListener('visibilitychange', onVisible);
       socket.off('driver:location-updated', onLocation);
       socket.off('driver:status-changed', onStatus);
       socket.off('driver:created', onDriverCreated);

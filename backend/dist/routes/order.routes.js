@@ -28,7 +28,8 @@ function optionalDriverId(req) {
 function generateOrderNumber() {
     const date = new Date();
     const prefix = `EK${date.getFullYear().toString().slice(-2)}${(date.getMonth() + 1).toString().padStart(2, '0')}`;
-    const suffix = Math.floor(1000 + Math.random() * 9000);
+    // 6 сан — айына 900 000 вариант (мурун 4 сан: 9000 гана — заказ көбөйгөндө кайталанып, түзүлбөй калчу)
+    const suffix = Math.floor(100000 + Math.random() * 900000);
     return `${prefix}-${suffix}`;
 }
 // Get tariffs
@@ -325,9 +326,9 @@ router.post('/', async (req, res) => {
             companyCommission = Math.round(orderPrice * tariff_1.COMPANY_COMMISSION);
             driverEarning = orderPrice - companyCommission;
         }
-        const order = await server_1.prisma.order.create({
+        const createOrder = (num) => server_1.prisma.order.create({
             data: {
-                orderNumber,
+                orderNumber: num,
                 pickupAddress: finalPickupAddress || `${finalPickupLat}, ${finalPickupLng}`,
                 destAddress: finalDestAddress,
                 pickupLat: finalPickupLat,
@@ -348,6 +349,19 @@ router.post('/', async (req, res) => {
                 options: Array.isArray(options) ? options : [],
             },
         });
+        // Номер кокус дал келип калса — жаңы номер менен кайра аракет
+        let order = null;
+        for (let attempt = 0;; attempt++) {
+            try {
+                order = await createOrder(attempt === 0 ? orderNumber : generateOrderNumber());
+                break;
+            }
+            catch (e) {
+                const dup = e?.code === 'P2002' && String(e?.meta?.target || '').includes('orderNumber');
+                if (!dup || attempt >= 4)
+                    throw e;
+            }
+        }
         // Жоопту дароо кайтарабыз — калганы фондо
         res.status(201).json(order);
         // Create or update client (non-critical)
@@ -363,14 +377,14 @@ router.post('/', async (req, res) => {
             if (targetDriver.status !== 'ONLINE') {
                 server_2.io.to('admin-room').emit('notification', {
                     title: '⚠️ Водитель онлайн эмес',
-                    message: `#${orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Линияга чыкканда ага гана жиберилет.`,
+                    message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Линияга чыкканда ага гана жиберилет.`,
                     type: 'warning',
                 });
             }
             else {
                 server_2.io.to('admin-room').emit('notification', {
                     title: '🎯 Заказ жөнөтүлдү',
-                    message: `#${orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (башка водительге кетпейт)`,
+                    message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (башка водительге кетпейт)`,
                     type: 'targeted_dispatch',
                 });
             }
@@ -382,7 +396,7 @@ router.post('/', async (req, res) => {
         (0, orders_1.dispatchOrder)(order).catch(e => console.error('Auto-assign error:', e));
         server_2.io.to('admin-room').emit('notification', {
             title: 'New Order',
-            message: `Order #${orderNumber} - ${safeClientName}`,
+            message: `Order #${order.orderNumber} - ${safeClientName}`,
             type: 'new_order',
         });
     }
