@@ -8,7 +8,9 @@
  * - Offline: Show cached shell + offline page
  */
 
-const CACHE_NAME = 'ekidos-v2';
+// Ар бир deploy'до өзгөрөт (сервер /sw.js'ти бергенде коюлат) — браузер жаңы версияны өзү таап, колдонмону жаңыртат
+const VERSION = '__EKIDOS_VERSION__';
+const CACHE_NAME = 'ekidos-' + VERSION;
 const OFFLINE_URL = '/offline';
 
 // Files to precache (app shell)
@@ -25,28 +27,41 @@ const PRECACHE_URLS = [
 // ===== INSTALL — precache app shell =====
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      console.log('[SW] Precaching app shell');
-      return cache.addAll(PRECACHE_URLS);
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      // Бир файл жүктөлбөй калса да жаңыртуу токтоп калбасын
+      Promise.all(PRECACHE_URLS.map((u) => cache.add(u).catch(() => {})))
+    )
   );
   // Activate immediately
   self.skipWaiting();
 });
 
-// ===== ACTIVATE — clean old caches =====
+// ===== ACTIVATE — эски кэшти тазалоо жана ачык беттерди жаңы версияга өткөрүү =====
+// Водитель эч нерсе баспайт: жаңы версия чыкканда ачык турган колдонмо өзү кайра жүктөлөт.
+// Жаңы коддогу беттер ыңгайлуу учурду өзү тандайт (ACK жиберет); эски беттер — дароо жаңыланат.
+const ackedClients = new Set();
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'EKIDOS_ACK' && event.source) ackedClients.add(event.source.id);
+});
+
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames
-          .filter((name) => name !== CACHE_NAME)
-          .map((name) => caches.delete(name))
-      );
-    })
-  );
-  // Take control of all pages immediately
-  self.clients.claim();
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    const old = names.filter((name) => name.startsWith('ekidos-') && name !== CACHE_NAME);
+    const isUpgrade = old.length > 0;
+    await Promise.all(old.map((name) => caches.delete(name)));
+    // Take control of all pages immediately
+    await self.clients.claim();
+    if (!isUpgrade) return;
+
+    const clients = await self.clients.matchAll({ type: 'window' });
+    clients.forEach((c) => c.postMessage({ type: 'EKIDOS_NEW_VERSION', version: VERSION }));
+    await new Promise((r) => setTimeout(r, 4000));
+    for (const c of clients) {
+      if (ackedClients.has(c.id)) continue;
+      try { await c.navigate(c.url); } catch (e) {}
+    }
+  })());
 });
 
 // ===== FETCH — routing strategies =====

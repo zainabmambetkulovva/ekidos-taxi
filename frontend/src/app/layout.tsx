@@ -4,6 +4,7 @@ import './globals.css';
 import { Providers } from '@/components/providers';
 import { ServiceWorkerRegister } from '@/components/sw-register';
 import { InstallPrompt } from '@/components/install-prompt';
+import { UpdateWatcher } from '@/components/update-watcher';
 
 const inter = Inter({ subsets: ['latin', 'cyrillic'] });
 
@@ -30,6 +31,7 @@ export default function RootLayout({
       </head>
       <body className={`${inter.className} antialiased`}>
         <ServiceWorkerRegister />
+        <UpdateWatcher />
         <Providers>{children}</Providers>
         <InstallPrompt />
       </body>

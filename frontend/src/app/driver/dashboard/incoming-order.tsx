@@ -146,6 +146,12 @@ export default function IncomingOrderOverlay() {
     if (order && driverId) connectSocket().emit('order:reject', { orderId: order.id, driverId });
   };
 
+  // Заказ экраны ачык турганда колдонмо өзүнөн-өзү жаңыланбасын
+  useEffect(() => {
+    (window as any).__ekidosOfferOpen = !!incomingOrder;
+    return () => { (window as any).__ekidosOfferOpen = false; };
+  }, [incomingOrder]);
+
   if (!incomingOrder) return null;
 
   return (

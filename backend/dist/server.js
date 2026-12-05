@@ -638,5 +638,12 @@ httpServer.listen(PORT, '0.0.0.0', async () => {
     }
     catch (e) { /* ignore */ }
 });
+// Кокус ката бүт серверди өчүрбөсүн (бир суроо-талаптагы ката башкаларына тийбейт) — логго гана жазабыз
+process.on('unhandledRejection', (reason) => {
+    console.error('⚠️ Unhandled rejection (server continues):', reason?.message || reason);
+});
+process.on('uncaughtException', (err) => {
+    console.error('⚠️ Uncaught exception (server continues):', err?.message || err);
+});
 process.on('SIGINT', async () => { await exports.prisma.$disconnect(); process.exit(0); });
 process.on('SIGTERM', async () => { await exports.prisma.$disconnect(); process.exit(0); });
