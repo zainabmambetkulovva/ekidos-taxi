@@ -5,7 +5,7 @@ const server_1 = require("../server");
 const auth_middleware_1 = require("../middleware/auth.middleware");
 const router = (0, express_1.Router)();
 // Get all clients
-router.get('/', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
+router.get('/', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const { search, page = '1', limit = '50' } = req.query;
         const where = {};
@@ -33,7 +33,7 @@ router.get('/', auth_middleware_1.authenticateToken, auth_middleware_1.requireSt
     }
 });
 // Get single client
-router.get('/:id', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
+router.get('/:id', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
         const id = req.params.id;
         const client = await server_1.prisma.client.findUnique({

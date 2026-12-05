@@ -4,21 +4,10 @@ import { io, Socket } from 'socket.io-client';
 const SOCKET_URL = 'https://ekidos-taxi-production-587e.up.railway.app';
 
 let socket: Socket | null = null;
-// Туташууда колдонулган токен — кирүү/чыгуудан кийин токен өзгөрсө кайра туташабыз
-let connectedToken: string | null = null;
-
-const currentToken = (): string | null => {
-  try { return typeof window !== 'undefined' ? localStorage.getItem('token') : null; } catch { return null; }
-};
 
 export function getSocket(): Socket {
   if (!socket) {
     socket = io(SOCKET_URL, {
-      // Сервер ким экенин билиши үчүн (админ бөлмөсү, чат, жеке билдирүүлөр)
-      auth: (cb) => {
-        connectedToken = currentToken();
-        cb({ token: connectedToken });
-      },
       autoConnect: true,
       reconnection: true,
       reconnectionAttempts: Infinity,
@@ -38,10 +27,6 @@ export function getSocket(): Socket {
 export function connectSocket(): Socket {
   const s = getSocket();
   if (!s.connected) {
-    s.connect();
-  } else if (currentToken() !== connectedToken) {
-    // Жаңы кирүү (же чыгуу) — жаңы токен менен кайра туташуу
-    s.disconnect();
     s.connect();
   }
   return s;

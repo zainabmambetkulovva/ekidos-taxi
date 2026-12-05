@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../server';
 import { io } from '../server';
-import { authenticateToken, authorizeRoles, requireStaff, AuthRequest } from '../middleware/auth.middleware';
+import { authenticateToken, AuthRequest } from '../middleware/auth.middleware';
 import jwt from 'jsonwebtoken';
 import { calculatePrice, calculateDistance, TARIFFS, COMPANY_COMMISSION } from '../lib/tariff';
 import {
@@ -27,8 +27,7 @@ function optionalDriverId(req: Request): string | null {
 function generateOrderNumber(): string {
   const date = new Date();
   const prefix = `EK${date.getFullYear().toString().slice(-2)}${(date.getMonth() + 1).toString().padStart(2, '0')}`;
-  // 6 сан — айына 900 000 вариант (мурун 4 сан: 9000 гана — заказ көбөйгөндө кайталанып, түзүлбөй калчу)
-  const suffix = Math.floor(100000 + Math.random() * 900000);
+  const suffix = Math.floor(1000 + Math.random() * 9000);
   return `${prefix}-${suffix}`;
 }
 
@@ -59,7 +58,7 @@ router.post('/calculate-price', async (req: Request, res: Response) => {
 });
 
 // Get all orders
-router.get('/', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
+router.get('/', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const { status, driverId, search, page = '1', limit = '50', dateFrom, dateTo } = req.query;
     
@@ -115,10 +114,6 @@ router.get('/', authenticateToken, requireStaff, async (req: AuthRequest, res: R
 router.get('/driver/:driverId', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const driverId = req.params.driverId as string;
-    // Водитель өзүнүн заказдарын гана көрөт
-    if (req.user?.role === 'DRIVER' && req.user.id !== driverId) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
     const { status } = req.query;
     const where: any = { driverId };
     if (status) where.status = status;
@@ -185,7 +180,7 @@ router.get('/:id/status', async (req: Request, res: Response) => {
 
 // Get available orders for drivers (also returns online driver positions for client map)
 // Clear all pending orders (for testing)
-router.post('/clear-pending', authenticateToken, authorizeRoles('ADMIN'), async (req: AuthRequest, res: Response) => {
+router.post('/clear-pending', async (req: Request, res: Response) => {
   try {
     const result = await prisma.order.updateMany({
       where: { status: 'PENDING' },
@@ -198,7 +193,7 @@ router.post('/clear-pending', authenticateToken, authorizeRoles('ADMIN'), async 
 });
 
 // Delete all COMPLETED and CANCELLED orders from DB (archive cleanup)
-router.delete('/clear-archive', authenticateToken, authorizeRoles('ADMIN'), async (req: AuthRequest, res: Response) => {
+router.delete('/clear-archive', async (req: Request, res: Response) => {
   try {
     // Delete payments first (FK constraint)
     await prisma.payment.deleteMany({
@@ -217,7 +212,7 @@ router.delete('/clear-archive', authenticateToken, authorizeRoles('ADMIN'), asyn
 });
 
 // Delete ALL orders and related data (full reset — drivers untouched)
-router.delete('/clear-all', authenticateToken, authorizeRoles('ADMIN'), async (req: AuthRequest, res: Response) => {
+router.delete('/clear-all', async (req: Request, res: Response) => {
   try {
     // 1. Delete all payments (FK)
     await prisma.payment.deleteMany({});
@@ -238,10 +233,9 @@ router.delete('/clear-all', authenticateToken, authorizeRoles('ADMIN'), async (r
   }
 });
 
-router.get('/driver/active', authenticateToken, async (req: AuthRequest, res: Response) => {
+router.get('/driver/active', async (req: Request, res: Response) => {
   try {
-    // Водитель — өзүнүкүн гана; админ — каалаган водительдикин
-    const driverId = req.user?.role === 'DRIVER' ? req.user.id : (req.query.driverId as string);
+    const driverId = req.query.driverId as string;
     if (!driverId) return res.status(400).json({ error: 'driverId required' });
 
     const activeOrder = await prisma.order.findFirst({
@@ -341,9 +335,9 @@ router.post('/', async (req: Request, res: Response) => {
       driverEarning = orderPrice - companyCommission;
     }
 
-    const createOrder = (num: string) => prisma.order.create({
+    const order = await prisma.order.create({
       data: {
-        orderNumber: num,
+        orderNumber,
         pickupAddress: finalPickupAddress || `${finalPickupLat}, ${finalPickupLng}`,
         destAddress: finalDestAddress,
         pickupLat: finalPickupLat,
@@ -364,17 +358,6 @@ router.post('/', async (req: Request, res: Response) => {
         options: Array.isArray(options) ? options : [],
       },
     });
-    // Номер кокус дал келип калса — жаңы номер менен кайра аракет
-    let order: Awaited<ReturnType<typeof createOrder>> | null = null;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        order = await createOrder(attempt === 0 ? orderNumber : generateOrderNumber());
-        break;
-      } catch (e: any) {
-        const dup = e?.code === 'P2002' && String(e?.meta?.target || '').includes('orderNumber');
-        if (!dup || attempt >= 4) throw e;
-      }
-    }
 
     // Жоопту дароо кайтарабыз — калганы фондо
     res.status(201).json(order);
@@ -394,13 +377,13 @@ router.post('/', async (req: Request, res: Response) => {
       if (targetDriver.status !== 'ONLINE') {
         io.to('admin-room').emit('notification', {
           title: '⚠️ Водитель онлайн эмес',
-          message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Линияга чыкканда ага гана жиберилет.`,
+          message: `#${orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Линияга чыкканда ага гана жиберилет.`,
           type: 'warning',
         });
       } else {
         io.to('admin-room').emit('notification', {
           title: '🎯 Заказ жөнөтүлдү',
-          message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (башка водительге кетпейт)`,
+          message: `#${orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (башка водительге кетпейт)`,
           type: 'targeted_dispatch',
         });
       }
@@ -413,7 +396,7 @@ router.post('/', async (req: Request, res: Response) => {
     dispatchOrder(order).catch(e => console.error('Auto-assign error:', e));
     io.to('admin-room').emit('notification', {
       title: 'New Order',
-      message: `Order #${order.orderNumber} - ${safeClientName}`,
+      message: `Order #${orderNumber} - ${safeClientName}`,
       type: 'new_order',
     });
   } catch (error) {
@@ -423,12 +406,9 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // Accept order — баланстан 12 сом (00:00–07:00 — 14 сом) дароо алынат
-router.patch('/:id/accept', authenticateToken, async (req: AuthRequest, res: Response) => {
+router.patch('/:id/accept', async (req: Request, res: Response) => {
   try {
-    // Водитель өзүнүн атынан гана кабыл алат (башка водительдин id'син жибере албайт)
-    const driverId = req.user?.role === 'DRIVER' ? req.user.id : req.body.driverId;
-    if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
-    const result = await acceptOrder(req.params.id as string, driverId);
+    const result = await acceptOrder(req.params.id as string, req.body.driverId);
     if (!result.ok) return res.status(result.status).json(result.body);
     return res.json({ ...result.order, newBalance: result.balance });
   } catch (error) {
@@ -440,11 +420,6 @@ router.patch('/:id/accept', authenticateToken, async (req: AuthRequest, res: Res
 // Complete order
 router.patch('/:id/complete', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
-    if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
-    if (req.user?.role === 'DRIVER') {
-      const own = await prisma.order.findUnique({ where: { id: req.params.id as string }, select: { driverId: true } });
-      if (own && own.driverId !== req.user.id) return res.status(403).json({ error: 'Бул заказ сизде эмес' });
-    }
     const result = await completeOrder(req.params.id as string);
     if (!result.ok) return res.status(result.status).json(result.body);
     return res.json(result.order);
@@ -534,11 +509,6 @@ router.patch('/:id/cancel', authenticateToken, async (req: AuthRequest, res: Res
 
     const order = await prisma.order.findUnique({ where: { id } });
     if (!order) return res.status(404).json({ error: 'Order not found' });
-    if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
-    // Водитель башка водительдин заказын отмена кыла албайт
-    if (req.user?.role === 'DRIVER' && order.driverId !== req.user.id) {
-      return res.status(403).json({ error: 'Бул заказ сизде эмес' });
-    }
 
     // Step 1 & 2: just return warning, don't cancel
     if (cancelStep === 1) {
@@ -555,7 +525,7 @@ router.patch('/:id/cancel', authenticateToken, async (req: AuthRequest, res: Res
     });
     stopDispatch(id);
 
-    const blockDriverId = req.user?.role === 'DRIVER' ? req.user.id : (driverId || order.driverId);
+    const blockDriverId = driverId || order.driverId;
     // Диспетчер отмена кылса — водитель кайра бош (ONLINE) болот
     if (order.driverId && req.user?.role !== 'DRIVER') {
       await releaseDriver(order.driverId, id);

@@ -1,11 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../server';
-import { authenticateToken, requireStaff } from '../middleware/auth.middleware';
+import { authenticateToken } from '../middleware/auth.middleware';
 
 const router = Router();
 
 // Get dashboard stats
-router.get('/dashboard', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/dashboard', authenticateToken, async (req: Request, res: Response) => {
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -52,7 +52,7 @@ router.get('/dashboard', authenticateToken, requireStaff, async (req: Request, r
 });
 
 // Get chart data
-router.get('/charts', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/charts', authenticateToken, async (req: Request, res: Response) => {
   try {
     const today = new Date();
     const last7Days = new Date(today);
@@ -120,7 +120,7 @@ router.get('/charts', authenticateToken, requireStaff, async (req: Request, res:
 });
 
 // Rating stats
-router.get('/rating', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/rating', authenticateToken, async (req: Request, res: Response) => {
   try {
     const today = new Date();
     today.setHours(0, 0, 0, 0);

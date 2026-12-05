@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.requireStaff = exports.isStaff = exports.authorizeRoles = exports.authenticateToken = void 0;
+exports.authorizeRoles = exports.authenticateToken = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const authenticateToken = (req, res, next) => {
     const authHeader = req.headers['authorization'];
@@ -30,14 +30,3 @@ const authorizeRoles = (...roles) => {
     };
 };
 exports.authorizeRoles = authorizeRoles;
-/** Админ же диспетчер (водитель/клиент эмес) */
-const isStaff = (user) => !!user && !!user.role && user.role !== 'DRIVER' && user.role !== 'CLIENT';
-exports.isStaff = isStaff;
-/** authenticateToken'дон кийин колдонулат: админ/диспетчер гана */
-const requireStaff = (req, res, next) => {
-    if (!(0, exports.isStaff)(req.user)) {
-        return res.status(403).json({ error: 'Access denied. Insufficient permissions.' });
-    }
-    next();
-};
-exports.requireStaff = requireStaff;

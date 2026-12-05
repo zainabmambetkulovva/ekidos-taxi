@@ -1,11 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../server';
-import { authenticateToken, requireStaff } from '../middleware/auth.middleware';
+import { authenticateToken } from '../middleware/auth.middleware';
 
 const router = Router();
 
 // Get reports
-router.get('/', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { type = 'daily', dateFrom, dateTo } = req.query;
     

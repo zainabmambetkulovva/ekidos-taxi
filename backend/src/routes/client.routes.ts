@@ -1,11 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../server';
-import { authenticateToken, requireStaff } from '../middleware/auth.middleware';
+import { authenticateToken } from '../middleware/auth.middleware';
 
 const router = Router();
 
 // Get all clients
-router.get('/', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/', authenticateToken, async (req: Request, res: Response) => {
   try {
     const { search, page = '1', limit = '50' } = req.query;
     
@@ -37,7 +37,7 @@ router.get('/', authenticateToken, requireStaff, async (req: Request, res: Respo
 });
 
 // Get single client
-router.get('/:id', authenticateToken, requireStaff, async (req: Request, res: Response) => {
+router.get('/:id', authenticateToken, async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
     const client = await prisma.client.findUnique({

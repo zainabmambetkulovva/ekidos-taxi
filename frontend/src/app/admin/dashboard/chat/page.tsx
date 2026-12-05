@@ -141,17 +141,16 @@ export default function AdminChatPage() {
     socket.emit('chat:join');
     socket.emit('dm:join', adminId);
 
-    const onChat = (message: ChatMessage) => {
+    socket.on('chat:message', (message: ChatMessage) => {
       setMessages(prev => {
         if (prev.find(m => m.id === message.id)) return prev;
         const next = [...prev, message];
         saveConvMessages('general', next);
         return next;
       });
-    };
-    socket.on('chat:message', onChat);
+    });
 
-    const onDm = (message: DirectMessage) => {
+    socket.on('dm:message', (message: DirectMessage) => {
       const convId = message.conversationId;
       setConvMessages(prev => {
         const existing = prev[convId] || loadDmMessages(convId);
@@ -177,12 +176,11 @@ export default function AdminChatPage() {
           partnerType: message.senderId === adminId ? message.receiverType : message.senderType,
         }, ...prev];
       });
-    };
-    socket.on('dm:message', onDm);
+    });
 
     return () => {
-      socket.off('chat:message', onChat);
-      socket.off('dm:message', onDm);
+      socket.off('chat:message');
+      socket.off('dm:message');
     };
   }, [adminId]);
 

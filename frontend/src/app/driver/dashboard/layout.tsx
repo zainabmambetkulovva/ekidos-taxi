@@ -11,7 +11,6 @@ import { useLanguageStore } from '@/store/useLanguageStore';
 import { useDriverStore } from '@/store/useDriverStore';
 import BlockTimer from './block-timer';
 import IncomingOrderOverlay from './incoming-order';
-import GpsReporter from './gps-reporter';
 import { useTx } from '@/lib/tx';
 import { pushPermission, ensurePushSubscription, requestPushPermission, removePushSubscription } from '@/lib/push';
 import { connectSocket } from '@/lib/socket';
@@ -385,10 +384,6 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
             sendVisibility();
           }
         });
-        // Сервердеги линия статусу телефондогудай болсун (жоголгон статус 30 сек ичинде оңолот)
-        setInterval(() => {
-          if (document.visibilityState === 'visible' && socket.connected) restoreLine();
-        }, 30000);
         window.addEventListener('pagehide', () => {
           socket.emit('driver:visibility', { driverId, visible: false });
         });
@@ -444,11 +439,9 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
       <BlockTimer />
       {/* Жаңы заказ — бардык беттерде экранга чыгат */}
       <IncomingOrderOverlay />
-      {/* Жайгашкан жер — бардык беттерде жиберилет */}
-      <GpsReporter />
       {/* Заказ отмена болду — толук экран кабар */}
       {cancelNotice && (
-        <div className="fixed inset-0 z-[10002] bg-black/90 backdrop-blur-sm flex items-center justify-center p-5">
+        <div className="fixed inset-0 z-[10000] bg-black/90 backdrop-blur-sm flex items-center justify-center p-5">
           <div className="w-full max-w-sm rounded-3xl border-2 border-red-500 bg-[#1a0d0d] p-6 text-center shadow-2xl shadow-red-500/30">
             <div className="mx-auto mb-4 w-20 h-20 rounded-full bg-red-500/20 border-2 border-red-500 flex items-center justify-center">
               <X className="w-10 h-10 text-red-400" />

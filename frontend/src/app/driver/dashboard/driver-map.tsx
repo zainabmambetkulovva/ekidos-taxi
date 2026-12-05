@@ -126,7 +126,7 @@ export default function DriverMap({ center, showMarker }: DriverMapProps) {
         // Send location to backend via HTTP — 15 сек сайын гана (socket негизги канал).
         // Ар бир GPS өзгөрүүсүндө жиберүү серверди жүктөп, баарын жайлатчу.
         const nowTs = Date.now();
-        if (nowTs - lastHttpSentRef.current < 30000) return;
+        if (nowTs - lastHttpSentRef.current < 15000) return;
         lastHttpSentRef.current = nowTs;
         try {
           const driverInfo = localStorage.getItem('driverInfo');
@@ -363,10 +363,7 @@ export default function DriverMap({ center, showMarker }: DriverMapProps) {
           existing.marker.setIcon(L.divIcon({ className: '', html, iconSize: [iconW, 34], iconAnchor: [iconW / 2, 17] }));
           existing.html = html;
         }
-        if ((existing as any).popup !== popup) {
-          existing.marker.setPopupContent(popup);
-          (existing as any).popup = popup;
-        }
+        existing.marker.setPopupContent(popup);
         existing.status = driverStatus;
         existing.name = driverName;
         existing.callsign = driverCallsign;

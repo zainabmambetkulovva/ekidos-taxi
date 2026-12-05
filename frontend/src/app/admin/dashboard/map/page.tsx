@@ -90,7 +90,7 @@ export default function LiveMapPage() {
   const { data: driversData } = useQuery({
     queryKey: ['map-drivers'],
     queryFn: async () => (await api.get('/drivers', { params: { limit: 500 } })).data,
-    refetchInterval: 15000,
+    refetchInterval: 30000,
   });
 
   const { data: ordersData, isLoading: ordersLoading } = useQuery({
@@ -116,21 +116,9 @@ export default function LiveMapPage() {
   // Realtime: GPS жана статус — картаны кайра жүктөбөй түз жаңыртабыз
   useEffect(() => {
     const socket = connectSocket();
-    // Байланыш үзүлүп кайра туташканда / бет кайра ачылганда — өткөрүп жиберилген өзгөрүүлөрдү дароо алабыз
-    const resync = () => {
-      queryClient.invalidateQueries({ queryKey: ['map-drivers'] });
-      queryClient.invalidateQueries({ queryKey: ['map-orders'] });
-    };
-    let firstConnect = true;
-    const join = () => {
-      socket.emit('admin:join', 'map');
-      if (!firstConnect) resync();
-      firstConnect = false;
-    };
-    if (socket.connected) join();
+    const join = () => socket.emit('admin:join', 'map');
+    join();
     socket.on('connect', join);
-    const onVisible = () => { if (document.visibilityState === 'visible') resync(); };
-    document.addEventListener('visibilitychange', onVisible);
 
     let ordersTimer: ReturnType<typeof setTimeout> | null = null;
     const refreshOrders = () => {
@@ -141,29 +129,12 @@ export default function LiveMapPage() {
       }, 300);
     };
 
-    // GPS жаңылыктары 1.5 сек сайын топтолуп колдонулат — ар бир жаңылыкта бет кайра тартылбайт
-    const pendingLoc = new Map<string, { lat: number; lng: number }>();
-    let locTimer: ReturnType<typeof setTimeout> | null = null;
-    const flushLocations = () => {
-      locTimer = null;
-      if (pendingLoc.size === 0) return;
-      const batch = new Map(pendingLoc);
-      pendingLoc.clear();
+    const onLocation = (data: { driverId: string; lat: number; lng: number; status?: string }) => {
       setDrivers(prev => {
-        let changed = false;
-        const next = { ...prev };
-        batch.forEach((loc, id) => {
-          const d = prev[id];
-          if (!d || (d.latitude === loc.lat && d.longitude === loc.lng)) return;
-          next[id] = { ...d, latitude: loc.lat, longitude: loc.lng };
-          changed = true;
-        });
-        return changed ? next : prev;
+        const d = prev[data.driverId];
+        if (!d) return prev;
+        return { ...prev, [data.driverId]: { ...d, latitude: data.lat, longitude: data.lng, status: data.status || d.status } };
       });
-    };
-    const onLocation = (data: { driverId: string; lat: number; lng: number }) => {
-      pendingLoc.set(data.driverId, { lat: data.lat, lng: data.lng });
-      if (!locTimer) locTimer = setTimeout(flushLocations, 1500);
     };
     const onStatus = (data: { driverId: string; status: string }) => {
       setDrivers(prev => {
@@ -182,9 +153,7 @@ export default function LiveMapPage() {
 
     return () => {
       if (ordersTimer) clearTimeout(ordersTimer);
-      if (locTimer) clearTimeout(locTimer);
       socket.off('connect', join);
-      document.removeEventListener('visibilitychange', onVisible);
       socket.off('driver:location-updated', onLocation);
       socket.off('driver:status-changed', onStatus);
       socket.off('driver:created', onDriverCreated);

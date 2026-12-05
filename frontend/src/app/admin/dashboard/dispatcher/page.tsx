@@ -181,7 +181,7 @@ export default function DispatcherPage() {
       const { data } = await api.get('/orders', { params: { limit: 50 } });
       return data;
     },
-    refetchInterval: 20000, // socket окуялары дароо жаңыртат; бул — резерв гана
+    refetchInterval: 3000, // poll every 3s — reliable fallback
   });
 
   // Realtime socket updates — заказ кабыл алынса/бүтсө дароо жаңырсын
@@ -196,15 +196,7 @@ export default function DispatcherPage() {
     const rejoin = () => socket.emit('admin:join', adminId);
     socket.on('connect', rejoin);
 
-    // Бир нече окуя катар келсе — бир гана жолу жүктөйбүз
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    const refresh = () => {
-      if (refreshTimer) return;
-      refreshTimer = setTimeout(() => {
-        refreshTimer = null;
-        queryClient.invalidateQueries({ queryKey: ['dispatcher-orders'] });
-      }, 250);
-    };
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ['dispatcher-orders'] });
 
     // Backend жиберген бардык order event'терди тыңша
     socket.on('order:accepted', refresh);
@@ -214,12 +206,11 @@ export default function DispatcherPage() {
     socket.on('order:taken', refresh);
     socket.on('order:assigned', refresh);
     socket.on('order:status-changed', refresh);
-    const onNotification = (data: any) => {
-      if (data.type === 'order_accepted' || data.type === 'order_completed' || data.type === 'targeted_dispatch') {
+    socket.on('notification', (data: any) => {
+      if (data.type === 'order_accepted' || data.type === 'order_completed' || data.type === 'auto_assigned' || data.type === 'targeted_dispatch') {
         refresh();
       }
-    };
-    socket.on('notification', onNotification);
+    });
 
     return () => {
       socket.off('connect', rejoin);
@@ -230,8 +221,7 @@ export default function DispatcherPage() {
       socket.off('order:taken', refresh);
       socket.off('order:assigned', refresh);
       socket.off('order:status-changed', refresh);
-      socket.off('notification', onNotification);
-      if (refreshTimer) clearTimeout(refreshTimer);
+      socket.off('notification');
     };
   }, [queryClient]);
 

@@ -2,7 +2,6 @@ import express, { Request, Response } from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
-import compression from 'compression';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
@@ -21,9 +20,8 @@ import adminRoutes from './routes/admin.routes';
 import chatRoutes from './routes/chat.routes';
 import dmRoutes from './routes/dm.routes';
 import pushRoutes from './routes/push.routes';
-import { setupSocketHandlers, forgetDriverLocationInfo } from './socket';
+import { setupSocketHandlers } from './socket';
 import { dispatchPendingOrders } from './lib/orders';
-import { authenticateToken, requireStaff, AuthRequest } from './middleware/auth.middleware';
 
 dotenv.config();
 
@@ -49,8 +47,6 @@ export const io = new Server(httpServer, {
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: true, credentials: true }));
-// Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
-app.use(compression());
 
 const loginLimiter = rateLimit({
   windowMs: 60 * 1000, max: 5,
@@ -65,14 +61,6 @@ app.use('/api', rateLimit({
   windowMs: 60 * 1000,
   max: 2000,
   skip: (req) => req.method === 'PATCH' && /^\/drivers\/[^/]+\/location$/.test(req.path),
-}));
-
-// Заказ түзүүнү чектөө — бирөө миңдеген жасалма заказ жибере албасын (диспетчерге жетиштүү)
-app.use('/api/orders', rateLimit({
-  windowMs: 60 * 1000,
-  max: 40,
-  skip: (req) => !(req.method === 'POST' && (req.path === '/' || req.path === '')),
-  message: { error: 'Өтө көп заказ. Бир мүнөттөн кийин кайра аракет кылыңыз.' },
 }));
 
 app.use(express.json({ limit: '50mb' }));
@@ -122,13 +110,9 @@ app.post('/api/topup', async (req: Request, res: Response) => {
 });
 
 // GET /api/topup — admin panel
-app.get('/api/topup', authenticateToken, async (req: AuthRequest, res: Response) => {
+app.get('/api/topup', async (req: Request, res: Response) => {
   try {
-    // Водитель өзүнүн тарыхын гана көрөт; админ — баарын
-    const where: any = req.user?.role === 'DRIVER' ? { driverId: req.user.id } : {};
-    if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
     const requests = await prisma.topupRequest.findMany({
-      where,
       include: {
         driver: { select: { id: true, firstName: true, lastName: true, phone: true, balance: true, telegramId: true } },
       },
@@ -141,7 +125,7 @@ app.get('/api/topup', authenticateToken, async (req: AuthRequest, res: Response)
 });
 
 // PATCH /api/topup/:id/approve — admin approves
-app.patch('/api/topup/:id/approve', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
+app.patch('/api/topup/:id/approve', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const { amount } = req.body;
@@ -166,7 +150,7 @@ app.patch('/api/topup/:id/approve', authenticateToken, requireStaff, async (req:
 });
 
 // PATCH /api/topup/:id/reject
-app.patch('/api/topup/:id/reject', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
+app.patch('/api/topup/:id/reject', async (req: Request, res: Response) => {
   try {
     await prisma.topupRequest.update({ where: { id: req.params.id as string }, data: { status: 'REJECTED' } });
     return res.json({ success: true });
@@ -241,12 +225,11 @@ app.post('/api/auth/callsign-login', async (req: Request, res: Response) => {
 });
 
 // ===== SAVE CALLSIGN (inline) =====
-app.patch('/api/drivers/:id/callsign', authenticateToken, requireStaff, async (req: AuthRequest, res: Response) => {
+app.patch('/api/drivers/:id/callsign', async (req: Request, res: Response) => {
   try {
     const { callsign } = req.body;
     const { id } = req.params;
     await prisma.driver.update({ where: { id: id as string }, data: { callsign: callsign || null } });
-    forgetDriverLocationInfo(id as string);
     return res.json({ success: true });
   } catch (error) {
     return res.status(500).json({ error: 'Internal server error' });
@@ -576,7 +559,7 @@ async function ensureOptionsColumn() {
 }
 ensureOptionsColumn().then(setAllDriversPassword);
 
-// ===== Бардык водительдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
+// ===== Бардык водителдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
 async function setAllDriversPassword() {
   const MARK = 'migr_driver_password_234756';
   try {
@@ -596,38 +579,6 @@ async function setAllDriversPassword() {
 httpServer.listen(PORT, '0.0.0.0', async () => {
   console.log(`🚀 EKIDOS TAXI Server running on 0.0.0.0:${PORT}`);
   console.log(`📡 Socket.IO ready`);
-
-  if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'secret' || process.env.JWT_SECRET.length < 16) {
-    console.error('⚠️  JWT_SECRET коюлган эмес же өтө кыска! Railway Variables\'ке узун кокус JWT_SECRET кошуңуз — антпесе каалаган адам өзүн админ кылып көрсөтө алат.');
-  }
-
-  // Кайсы базага туташканын жана таблицалар бар экенин текшерүү (пароль жазылбайт)
-  try {
-    const describe = (raw?: string) => {
-      if (!raw) return '(жок)';
-      try {
-        const u = new URL(raw);
-        return `${u.username || '?'}@${u.hostname}:${u.port || '5432'}/${u.pathname.replace('/', '') || '?'}`;
-      } catch {
-        return '(окулбады)';
-      }
-    };
-    console.log(`🗄  DATABASE_URL → ${describe(process.env.DATABASE_URL)}`);
-    console.log(`🗄  DIRECT_URL   → ${describe(process.env.DIRECT_URL)}`);
-    const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('orders', 'drivers', 'admins')`,
-    );
-    const found = rows.map(r => r.table_name).sort();
-    if (found.length < 3) {
-      console.error(`❌ БАЗАДА ТАБЛИЦАЛАР ЖОК (табылганы: ${found.join(', ') || 'эч нерсе'}). ` +
-        `DATABASE_URL маалыматтар турган базаны көрсөтпөй жатат — Railway Variables'тен DATABASE_URL жана DIRECT_URL бир эле базабы, текшериңиз.`);
-    } else {
-      const [drivers, orders] = await Promise.all([prisma.driver.count(), prisma.order.count()]);
-      console.log(`✅ База туура: ${drivers} водитель, ${orders} заказ`);
-    }
-  } catch (e: any) {
-    console.error('❌ Базаны текшерүү катасы:', e?.message);
-  }
 
   // One-time fix: reset Исхак's corrupted balance to 1000
   try {

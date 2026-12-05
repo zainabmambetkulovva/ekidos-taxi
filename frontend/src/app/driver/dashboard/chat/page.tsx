@@ -139,17 +139,16 @@ export default function DriverChatPage() {
     socket.emit('chat:join');
     socket.emit('dm:join', myId);
 
-    const onChat = (msg: ChatMessage) => {
+    socket.on('chat:message', (msg: ChatMessage) => {
       setMessages(prev => {
         if (prev.find(m => m.id === msg.id)) return prev;
         const next = mergeMessages(prev, [msg]);
         saveConvMessages('general', next);
         return next;
       });
-    };
-    socket.on('chat:message', onChat);
+    });
 
-    const onDm = (msg: DirectMessage) => {
+    socket.on('dm:message', (msg: DirectMessage) => {
       const convId = msg.conversationId;
       setConvMessages(prev => {
         const existing = prev[convId] || loadConvMessages(convId);
@@ -172,10 +171,9 @@ export default function DriverChatPage() {
           partnerType: msg.senderId === myId ? msg.receiverType : msg.senderType,
         }, ...prev];
       });
-    };
-    socket.on('dm:message', onDm);
+    });
 
-    return () => { socket.off('chat:message', onChat); socket.off('dm:message', onDm); };
+    return () => { socket.off('chat:message'); socket.off('dm:message'); };
   }, [myId]);
 
   useEffect(() => {
