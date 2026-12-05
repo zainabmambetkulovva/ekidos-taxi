@@ -214,6 +214,8 @@ export function rejectOffer(orderId: string, driverId: string) {
   state.offerNext();
 }
 
+let lastDispatchErrorLog = 0;
+
 /** Ар 5 секундда: PENDING заказдарды бош водительдерге кайра сунуштайт. */
 export async function dispatchPendingOrders() {
   try {
@@ -225,7 +227,12 @@ export async function dispatchPendingOrders() {
       if (!activeDispatches.has(order.id)) dispatchOrder(order);
     }
   } catch (e) {
-    console.error('dispatchPendingOrders error:', e);
+    // Ката ар 5 секундда кайталанбасын — мүнөтүнө бир жолу гана жазабыз
+    const now = Date.now();
+    if (now - lastDispatchErrorLog > 60_000) {
+      lastDispatchErrorLog = now;
+      console.error('dispatchPendingOrders error:', (e as any)?.code || '', (e as any)?.message?.split('\n').filter(Boolean).pop());
+    }
   }
 }
 

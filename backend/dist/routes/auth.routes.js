@@ -252,7 +252,10 @@ router.get('/me', auth_middleware_1.authenticateToken, async (req, res) => {
                 where: { id: req.user.id },
                 include: { vehicle: true },
             });
-            return res.json(driver);
+            if (!driver)
+                return res.status(404).json({ error: 'User not found' });
+            const { password, displayPassword, ...safeDriver } = driver;
+            return res.json(JSON.parse(JSON.stringify(safeDriver, (_, v) => typeof v === 'bigint' ? v.toString() : v)));
         }
         const admin = await server_1.prisma.admin.findUnique({
             where: { id: req.user.id },

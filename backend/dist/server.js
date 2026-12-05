@@ -41,6 +41,7 @@ const express_1 = __importDefault(require("express"));
 const http_1 = require("http");
 const socket_io_1 = require("socket.io");
 const cors_1 = __importDefault(require("cors"));
+const compression_1 = __importDefault(require("compression"));
 const helmet_1 = __importDefault(require("helmet"));
 const express_rate_limit_1 = __importDefault(require("express-rate-limit"));
 const dotenv_1 = __importDefault(require("dotenv"));
@@ -60,6 +61,7 @@ const dm_routes_1 = __importDefault(require("./routes/dm.routes"));
 const push_routes_1 = __importDefault(require("./routes/push.routes"));
 const socket_1 = require("./socket");
 const orders_1 = require("./lib/orders");
+const auth_middleware_1 = require("./middleware/auth.middleware");
 dotenv_1.default.config();
 // BigInt JSON serialization support
 BigInt.prototype.toJSON = function () {
@@ -79,6 +81,8 @@ exports.io = new socket_io_1.Server(httpServer, {
 app.set('trust proxy', 1);
 app.use((0, helmet_1.default)({ contentSecurityPolicy: false }));
 app.use((0, cors_1.default)({ origin: true, credentials: true }));
+// Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
+app.use((0, compression_1.default)());
 const loginLimiter = (0, express_rate_limit_1.default)({
     windowMs: 60 * 1000, max: 5,
     message: { error: 'Слишком много попыток. Подождите 1 минуту.' },
@@ -92,6 +96,13 @@ app.use('/api', (0, express_rate_limit_1.default)({
     windowMs: 60 * 1000,
     max: 2000,
     skip: (req) => req.method === 'PATCH' && /^\/drivers\/[^/]+\/location$/.test(req.path),
+}));
+// Заказ түзүүнү чектөө — бирөө миңдеген жасалма заказ жибере албасын (диспетчерге жетиштүү)
+app.use('/api/orders', (0, express_rate_limit_1.default)({
+    windowMs: 60 * 1000,
+    max: 40,
+    skip: (req) => !(req.method === 'POST' && (req.path === '/' || req.path === '')),
+    message: { error: 'Өтө көп заказ. Бир мүнөттөн кийин кайра аракет кылыңыз.' },
 }));
 app.use(express_1.default.json({ limit: '50mb' }));
 app.use(express_1.default.urlencoded({ extended: true, limit: '50mb' }));
@@ -138,9 +149,14 @@ app.post('/api/topup', async (req, res) => {
     }
 });
 // GET /api/topup — admin panel
-app.get('/api/topup', async (req, res) => {
+app.get('/api/topup', auth_middleware_1.authenticateToken, async (req, res) => {
     try {
+        // Водитель өзүнүн тарыхын гана көрөт; админ — баарын
+        const where = req.user?.role === 'DRIVER' ? { driverId: req.user.id } : {};
+        if (req.user?.role === 'CLIENT')
+            return res.status(403).json({ error: 'Access denied' });
         const requests = await exports.prisma.topupRequest.findMany({
+            where,
             include: {
                 driver: { select: { id: true, firstName: true, lastName: true, phone: true, balance: true, telegramId: true } },
             },
@@ -153,7 +169,7 @@ app.get('/api/topup', async (req, res) => {
     }
 });
 // PATCH /api/topup/:id/approve — admin approves
-app.patch('/api/topup/:id/approve', async (req, res) => {
+app.patch('/api/topup/:id/approve', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const { id } = req.params;
         const { amount } = req.body;
@@ -179,7 +195,7 @@ app.patch('/api/topup/:id/approve', async (req, res) => {
     }
 });
 // PATCH /api/topup/:id/reject
-app.patch('/api/topup/:id/reject', async (req, res) => {
+app.patch('/api/topup/:id/reject', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         await exports.prisma.topupRequest.update({ where: { id: req.params.id }, data: { status: 'REJECTED' } });
         return res.json({ success: true });
@@ -247,11 +263,12 @@ app.post('/api/auth/callsign-login', async (req, res) => {
     }
 });
 // ===== SAVE CALLSIGN (inline) =====
-app.patch('/api/drivers/:id/callsign', async (req, res) => {
+app.patch('/api/drivers/:id/callsign', auth_middleware_1.authenticateToken, auth_middleware_1.requireStaff, async (req, res) => {
     try {
         const { callsign } = req.body;
         const { id } = req.params;
         await exports.prisma.driver.update({ where: { id: id }, data: { callsign: callsign || null } });
+        (0, socket_1.forgetDriverLocationInfo)(id);
         return res.json({ success: true });
     }
     catch (error) {
@@ -552,7 +569,7 @@ async function ensureOptionsColumn() {
     }
 }
 ensureOptionsColumn().then(setAllDriversPassword);
-// ===== Бардык водителдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
+// ===== Бардык водительдерге бирдей пароль (234756) — бир жолу гана аткарылат =====
 async function setAllDriversPassword() {
     const MARK = 'migr_driver_password_234756';
     try {
@@ -573,6 +590,38 @@ async function setAllDriversPassword() {
 httpServer.listen(PORT, '0.0.0.0', async () => {
     console.log(`🚀 EKIDOS TAXI Server running on 0.0.0.0:${PORT}`);
     console.log(`📡 Socket.IO ready`);
+    if (!process.env.JWT_SECRET || process.env.JWT_SECRET === 'secret' || process.env.JWT_SECRET.length < 16) {
+        console.error('⚠️  JWT_SECRET коюлган эмес же өтө кыска! Railway Variables\'ке узун кокус JWT_SECRET кошуңуз — антпесе каалаган адам өзүн админ кылып көрсөтө алат.');
+    }
+    // Кайсы базага туташканын жана таблицалар бар экенин текшерүү (пароль жазылбайт)
+    try {
+        const describe = (raw) => {
+            if (!raw)
+                return '(жок)';
+            try {
+                const u = new URL(raw);
+                return `${u.username || '?'}@${u.hostname}:${u.port || '5432'}/${u.pathname.replace('/', '') || '?'}`;
+            }
+            catch {
+                return '(окулбады)';
+            }
+        };
+        console.log(`🗄  DATABASE_URL → ${describe(process.env.DATABASE_URL)}`);
+        console.log(`🗄  DIRECT_URL   → ${describe(process.env.DIRECT_URL)}`);
+        const rows = await exports.prisma.$queryRawUnsafe(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('orders', 'drivers', 'admins')`);
+        const found = rows.map(r => r.table_name).sort();
+        if (found.length < 3) {
+            console.error(`❌ БАЗАДА ТАБЛИЦАЛАР ЖОК (табылганы: ${found.join(', ') || 'эч нерсе'}). ` +
+                `DATABASE_URL маалыматтар турган базаны көрсөтпөй жатат — Railway Variables'тен DATABASE_URL жана DIRECT_URL бир эле базабы, текшериңиз.`);
+        }
+        else {
+            const [drivers, orders] = await Promise.all([exports.prisma.driver.count(), exports.prisma.order.count()]);
+            console.log(`✅ База туура: ${drivers} водитель, ${orders} заказ`);
+        }
+    }
+    catch (e) {
+        console.error('❌ Базаны текшерүү катасы:', e?.message);
+    }
     // One-time fix: reset Исхак's corrupted balance to 1000
     try {
         const iskhak = await exports.prisma.driver.findUnique({

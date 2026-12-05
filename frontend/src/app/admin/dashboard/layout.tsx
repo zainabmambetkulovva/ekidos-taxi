@@ -62,27 +62,32 @@ export default function AdminDashboardLayout({ children }: { children: React.Rea
       document.addEventListener('click', playOnce, { once: true });
 
       const socket = connectSocket();
-      socket.emit('admin:join', user.id);
+      const join = () => socket.emit('admin:join', user.id);
+      join();
+      socket.on('connect', join);
 
-      socket.on('notification', (data: any) => {
+      const onNotification = (data: any) => {
         addNotification(data);
         toast(data.title, { description: data.message });
-      });
-
-      socket.on('order:new', () => {
-        // Play alert sound for new order
-        playOrderAlertSound();
-      });
-
+      };
+      // Play alert sound for new order
+      const onNewOrder = () => playOrderAlertSound();
       // Listen for DMs and count unread
-      socket.on('dm:message', (msg: any) => {
-        if (!pathname.includes('/chat')) {
+      const onDm = () => {
+        if (!window.location.pathname.includes('/chat')) {
           setUnreadCount(prev => prev + 1);
         }
-      });
+      };
+      socket.on('notification', onNotification);
+      socket.on('order:new', onNewOrder);
+      socket.on('dm:message', onDm);
 
+      // Угуучуларды так өчүрөбүз (кайталанып топтолбосун); socket башка беттер үчүн ачык калат
       return () => {
-        disconnectSocket();
+        socket.off('connect', join);
+        socket.off('notification', onNotification);
+        socket.off('order:new', onNewOrder);
+        socket.off('dm:message', onDm);
       };
     }
   }, [isAuthenticated, user, addNotification]);
