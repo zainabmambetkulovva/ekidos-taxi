@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, Car, Sun } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { getToken } from '@/lib/auth-token';
 
 export default function WelcomePage() {
   const router = useRouter();
@@ -10,7 +11,7 @@ export default function WelcomePage() {
 
   useEffect(() => {
     setMounted(true);
-    const token = localStorage.getItem('token');
+    const token = getToken('driver');
     const driverInfo = localStorage.getItem('driverInfo');
     if (token && driverInfo) {
       router.replace('/driver/dashboard');

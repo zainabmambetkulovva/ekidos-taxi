@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { getToken } from '@/lib/auth-token';
 
 // HARDCODED production URL - not dependent on env vars
 const SOCKET_URL = 'https://ekidos-taxi-production-587e.up.railway.app';
@@ -8,7 +9,7 @@ let socket: Socket | null = null;
 let connectedToken: string | null = null;
 
 const currentToken = (): string | null => {
-  try { return typeof window !== 'undefined' ? localStorage.getItem('token') : null; } catch { return null; }
+  try { return typeof window !== 'undefined' ? getToken() : null; } catch { return null; }
 };
 
 export function getSocket(): Socket {

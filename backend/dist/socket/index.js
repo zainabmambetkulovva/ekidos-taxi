@@ -1,11 +1,8 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.forgetDriverLocationInfo = forgetDriverLocationInfo;
 exports.setupSocketHandlers = setupSocketHandlers;
-const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
+const auth_middleware_1 = require("../middleware/auth.middleware");
 const server_1 = require("../server");
 const presence_1 = require("../lib/presence");
 const orders_1 = require("../lib/orders");
@@ -43,10 +40,7 @@ function setupSocketHandlers(io) {
     io.use((socket, next) => {
         const token = socket.handshake.auth?.token;
         if (token) {
-            try {
-                socket.data.user = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET || 'secret');
-            }
-            catch { }
+            socket.data.user = (0, auth_middleware_1.verifyAppToken)(token) || undefined;
         }
         next();
     });

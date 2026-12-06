@@ -80,7 +80,7 @@ exports.io = new socket_io_1.Server(httpServer, {
 // Middleware
 app.set('trust proxy', 1);
 app.use((0, helmet_1.default)({ contentSecurityPolicy: false }));
-app.use((0, cors_1.default)({ origin: true, credentials: true }));
+app.use((0, cors_1.default)({ origin: true, credentials: true, exposedHeaders: ['x-new-token'] }));
 // Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
 app.use((0, compression_1.default)());
 const loginLimiter = (0, express_rate_limit_1.default)({

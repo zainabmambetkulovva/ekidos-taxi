@@ -18,6 +18,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useDriverStore } from '@/store/useDriverStore';
 import { toast } from 'sonner';
 import { formatCurrency } from '@/lib/utils';
+import { open2gis } from '@/lib/navigation';
 
 // Step-by-step order flow buttons
 function OrderFlowButtons({ order, onComplete }: { order: any; onComplete: () => void }) {
@@ -42,7 +43,7 @@ function OrderFlowButtons({ order, onComplete }: { order: any; onComplete: () =>
   if (step === 'driving') {
     return (
       <div className="flex gap-2 pt-3">
-        <Button variant="outline" className="flex-1 gap-2" onClick={() => window.open(`yandexnavi://build_route_on_map?lat_to=${order.pickupLat || ''}&lon_to=${order.pickupLng || ''}&appmetrica_tracking_id=1178268795219780096`, '_blank') || window.open(`https://yandex.com/maps/?rtext=~${order.pickupLat},${order.pickupLng}&rtt=auto`, '_blank')}>
+        <Button variant="outline" className="flex-1 gap-2" onClick={() => open2gis(order)}>
           <Navigation className="w-4 h-4" />
           Навигация
         </Button>

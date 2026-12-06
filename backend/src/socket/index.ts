@@ -1,5 +1,5 @@
 import { Server, Socket } from 'socket.io';
-import jwt from 'jsonwebtoken';
+import { verifyAppToken } from '../middleware/auth.middleware';
 import { prisma } from '../server';
 import { setSocketPresence, removeSocketPresence } from '../lib/presence';
 import { rejectOffer, isDriverConnected, onDriverConnected } from '../lib/orders';
@@ -53,9 +53,7 @@ export function setupSocketHandlers(io: Server) {
   io.use((socket, next) => {
     const token = socket.handshake.auth?.token;
     if (token) {
-      try {
-        socket.data.user = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-      } catch {}
+      socket.data.user = verifyAppToken(token) || undefined;
     }
     next();
   });

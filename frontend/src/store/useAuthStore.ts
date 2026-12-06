@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import api from '@/lib/axios';
+import { getToken, setToken, removeToken } from '@/lib/auth-token';
 
 interface User {
   id: string;
@@ -31,14 +32,14 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   login: async (email: string, password: string) => {
     const { data } = await api.post('/auth/admin/login', { email, password });
-    localStorage.setItem('token', data.token);
+    setToken('admin', data.token);
     localStorage.setItem('refreshToken', data.refreshToken);
     set({ user: data.user, token: data.token, isAuthenticated: true });
   },
 
   driverLogin: async (phone: string, code: string) => {
     const { data } = await api.post('/auth/driver/verify-otp', { phone, code });
-    localStorage.setItem('token', data.token);
+    setToken('driver', data.token);
     set({ user: { ...data.driver, role: 'DRIVER' }, token: data.token, isAuthenticated: true });
     return data;
   },
@@ -49,14 +50,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
-    localStorage.removeItem('token');
+    removeToken('admin');
     localStorage.removeItem('refreshToken');
     set({ user: null, token: null, isAuthenticated: false });
   },
 
   checkAuth: async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = getToken('admin');
       if (!token) {
         set({ isLoading: false });
         return;
@@ -64,7 +65,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       const { data } = await api.get('/auth/me');
       set({ user: data, token, isAuthenticated: true, isLoading: false });
     } catch {
-      localStorage.removeItem('token');
+      removeToken('admin');
       localStorage.removeItem('refreshToken');
       set({ user: null, token: null, isAuthenticated: false, isLoading: false });
     }

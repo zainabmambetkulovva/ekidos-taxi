@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import api from '@/lib/axios';
 import { toast } from 'sonner';
+import { getToken, setToken, removeToken } from '@/lib/auth-token';
 
 export default function DriverLoginPage() {
   const router = useRouter();
@@ -19,7 +20,7 @@ export default function DriverLoginPage() {
 
   // AUTO-REDIRECT: if already logged in, go to dashboard
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getToken('driver');
     const driverInfo = localStorage.getItem('driverInfo');
     if (token && driverInfo) {
       // Verify token is still valid
@@ -65,7 +66,7 @@ export default function DriverLoginPage() {
         const resp = await api.post('/auth/driver/login', { phone: input, password: password.trim() });
         data = resp.data;
       }
-      localStorage.setItem('token', data.token);
+      setToken('driver', data.token);
       localStorage.setItem('driverInfo', JSON.stringify(data.driver));
       toast.success(`Кош келиңиз, ${data.driver.firstName}!`);
       router.push('/driver/dashboard');

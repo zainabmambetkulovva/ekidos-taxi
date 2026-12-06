@@ -48,7 +48,7 @@ export const io = new Server(httpServer, {
 // Middleware
 app.set('trust proxy', 1);
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({ origin: true, credentials: true }));
+app.use(cors({ origin: true, credentials: true, exposedHeaders: ['x-new-token'] }));
 // Жоопторду кысып жиберүү — мобилдик интернетте тезирээк жүктөлөт
 app.use(compression());
 

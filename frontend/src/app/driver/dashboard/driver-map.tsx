@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { useDriverStore } from '@/store/useDriverStore';
+import { getToken } from '@/lib/auth-token';
 
 interface DriverMapProps {
   center: [number, number];
@@ -132,7 +133,7 @@ export default function DriverMap({ center, showMarker }: DriverMapProps) {
           const driverInfo = localStorage.getItem('driverInfo');
           const driverId = driverInfo ? JSON.parse(driverInfo).id : null;
           if (driverId) {
-            const token = localStorage.getItem('token');
+            const token = getToken('driver');
             fetch(`${API_URL}/api/drivers/${driverId}/location`, {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -250,7 +251,7 @@ export default function DriverMap({ center, showMarker }: DriverMapProps) {
 
     const fetchOrders = async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = getToken('driver');
         const res = await fetch(`${API_URL}/api/orders/available`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
@@ -381,7 +382,7 @@ export default function DriverMap({ center, showMarker }: DriverMapProps) {
     // Fetch initial driver positions from API
     const fetchDrivers = async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = getToken('driver');
         const res = await fetch(`${API_URL}/api/drivers/online-with-status`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });

@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { playWelcomeSound, playClickSound, playOrderAlertSound } from '@/lib/sounds';
 
 import api from '@/lib/axios';
+import { getToken, removeToken } from '@/lib/auth-token';
 
 // Header Balance component - shows just the number in blue banner
 function DriverHeaderBalance() {
@@ -233,7 +234,7 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
 
   // AUTH GUARD: check token exists, redirect to login if not
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getToken('driver');
     const driverInfo = localStorage.getItem('driverInfo');
     if (!token || !driverInfo) {
       router.replace('/driver/login');
@@ -407,7 +408,7 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
     setLineStatus('OFFLINE');
     // Бул телефонго мындан ары заказ уведомлениеси келбесин (токен өчкөнгө чейин жиберебиз)
     const finish = () => {
-      localStorage.removeItem('token');
+      removeToken('driver');
       localStorage.removeItem('driverInfo');
       router.replace('/driver/login');
     };

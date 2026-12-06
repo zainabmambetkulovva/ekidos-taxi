@@ -105,7 +105,10 @@ router.get('/', auth_middleware_1.authenticateToken, auth_middleware_1.requireSt
     }
 });
 // Get driver's orders
-router.get('/driver/:driverId', auth_middleware_1.authenticateToken, async (req, res) => {
+router.get('/driver/:driverId', auth_middleware_1.authenticateToken, async (req, res, next) => {
+    // '/driver/active' — төмөндөгү өзүнчө маршрут (бул жерде "active" водительдин id'си катары кабыл алынып калчу)
+    if (req.params.driverId === 'active')
+        return next();
     try {
         const driverId = req.params.driverId;
         // Водитель өзүнүн заказдарын гана көрөт
