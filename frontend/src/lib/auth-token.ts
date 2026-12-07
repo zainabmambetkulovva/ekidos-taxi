@@ -32,7 +32,10 @@ function migrateLegacy() {
   try {
     const legacy = localStorage.getItem(LEGACY_KEY);
     if (!legacy) return;
-    const scope: TokenScope = roleOf(legacy) === 'DRIVER' ? 'driver' : 'admin';
+    const role = roleOf(legacy);
+    // Ролу жок эски токен — бул телефондо водитель кирген болсо, водительдики
+    const scope: TokenScope =
+      role === 'DRIVER' || (!role && localStorage.getItem('driverInfo') && !localStorage.getItem('adminInfo')) ? 'driver' : 'admin';
     if (!localStorage.getItem(KEYS[scope])) localStorage.setItem(KEYS[scope], legacy);
   } catch {}
 }

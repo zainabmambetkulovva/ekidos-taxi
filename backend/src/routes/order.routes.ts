@@ -431,7 +431,11 @@ router.patch('/:id/accept', authenticateToken, async (req: AuthRequest, res: Res
     const driverId = req.user?.role === 'DRIVER' ? req.user.id : req.body.driverId;
     if (req.user?.role === 'CLIENT') return res.status(403).json({ error: 'Access denied' });
     const result = await acceptOrder(req.params.id as string, driverId);
-    if (!result.ok) return res.status(result.status).json(result.body);
+    if (!result.ok) {
+      // Railway логунда эмне үчүн кабыл алынбаганы көрүнсүн
+      console.warn(`⛔ Accept failed: order=${req.params.id} driver=${driverId} → ${result.status} ${result.body?.error || ''}`);
+      return res.status(result.status).json(result.body);
+    }
     return res.json({ ...result.order, newBalance: result.balance });
   } catch (error) {
     console.error('Accept order error:', error);

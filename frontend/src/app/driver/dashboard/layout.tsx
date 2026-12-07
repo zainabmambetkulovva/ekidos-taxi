@@ -18,7 +18,7 @@ import { connectSocket } from '@/lib/socket';
 import { toast } from 'sonner';
 import { playWelcomeSound, playClickSound, playOrderAlertSound } from '@/lib/sounds';
 
-import api from '@/lib/axios';
+import api, { silentDriverRelogin } from '@/lib/axios';
 import { getToken, removeToken } from '@/lib/auth-token';
 
 // Header Balance component - shows just the number in blue banner
@@ -236,8 +236,16 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
   useEffect(() => {
     const token = getToken('driver');
     const driverInfo = localStorage.getItem('driverInfo');
-    if (!token || !driverInfo) {
+    if (!driverInfo) {
       router.replace('/driver/login');
+      return;
+    }
+    if (!token) {
+      // Токен жок, бирок водитель мурун кирген — кирүү бетине жибербей, өзүбүз кайра киребиз
+      silentDriverRelogin().then(t => {
+        if (t) setAuthChecked(true);
+        else router.replace('/driver/login');
+      });
       return;
     }
     setAuthChecked(true);

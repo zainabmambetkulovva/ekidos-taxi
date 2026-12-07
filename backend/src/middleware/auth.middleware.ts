@@ -31,6 +31,18 @@ export function verifyAppToken(token: string): any | null {
   }
 }
 
+// Жараксыз токендерди логго жазуу (мүнөтүнө бир жолудан көп эмес)
+let lastAuthLog = 0;
+let authFailures = 0;
+function logAuthFailure(req: AuthRequest) {
+  authFailures++;
+  const now = Date.now();
+  if (now - lastAuthLog < 60_000) return;
+  lastAuthLog = now;
+  console.warn(`🔒 Жараксыз токен (${authFailures} жолу): ${req.method} ${req.originalUrl?.split('?')[0]} — колдонмо өзү кайра кирет. JWT_SECRET алмашса ушундай болот.`);
+  authFailures = 0;
+}
+
 export const authenticateToken = (req: AuthRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
@@ -41,6 +53,7 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
 
   const decoded = verifyAppToken(token);
   if (!decoded) {
+    logAuthFailure(req);
     return res.status(401).json({ error: 'Invalid or expired token.' });
   }
   req.user = decoded;

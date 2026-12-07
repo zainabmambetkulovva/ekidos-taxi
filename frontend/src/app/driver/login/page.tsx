@@ -6,7 +6,7 @@ import { Phone, Lock, ArrowLeft, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import api from '@/lib/axios';
+import api, { silentDriverRelogin } from '@/lib/axios';
 import { toast } from 'sonner';
 import { getToken, setToken, removeToken } from '@/lib/auth-token';
 
@@ -29,9 +29,18 @@ export default function DriverLoginPage() {
           router.replace('/driver/dashboard');
         })
         .catch(() => {
-          // Token expired — clear and show login
-          setChecking(false);
+          // Токен эскирген — жалпы пароль менен өзүбүз кайра кирип көрөбүз
+          silentDriverRelogin().then(t => {
+            if (t) router.replace('/driver/dashboard');
+            else setChecking(false);
+          });
         });
+    } else if (driverInfo) {
+      // Мурун кирген водитель (токени жоголгон) — өзүбүз кайра киребиз
+      silentDriverRelogin().then(t => {
+        if (t) router.replace('/driver/dashboard');
+        else setChecking(false);
+      });
     } else {
       setChecking(false);
     }
