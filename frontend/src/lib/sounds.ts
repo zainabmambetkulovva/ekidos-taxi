@@ -148,6 +148,81 @@ export function playOrderAlertSound() {
   } catch {}
 }
 
+// ===== Заказ келгенде катуу, кайталанган сигнал (Web Audio) =====
+// Браузер үндү колдонуучу экранды бир жолу баскандан кийин гана уруксат берет.
+let sharedCtx: AudioContext | null = null;
+
+function getCtx(): AudioContext | null {
+  try {
+    if (!sharedCtx) {
+      const C = (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!C) return null;
+      sharedCtx = new C();
+    }
+    return sharedCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Экранды басканда чакырылат — үндү "ачат" */
 export function unlockAudio() {
-  // Not needed with HTML5 Audio approach, but keep for compatibility
+  const ctx = getCtx();
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // Үнсүз кыска үн — кээ бир телефондор ушундан кийин гана үн чыгарат
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {}
+}
+
+/** Үн уруксаты барбы (колдонуучу ушул бетте экранды баскан) */
+export function isAudioUnlocked(): boolean {
+  const ua: any = (navigator as any).userActivation;
+  if (ua && typeof ua.hasBeenActive === 'boolean') return ua.hasBeenActive;
+  return !!sharedCtx && sharedCtx.state === 'running';
+}
+
+function beepPattern(ctx: AudioContext) {
+  const now = ctx.currentTime;
+  const gain = ctx.createGain();
+  gain.gain.value = 0.35;
+  gain.connect(ctx.destination);
+  [880, 1175, 880, 1175].forEach((f, i) => {
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.value = f;
+    osc.connect(gain);
+    osc.start(now + i * 0.25);
+    osc.stop(now + i * 0.25 + 0.2);
+  });
+}
+
+let ringTimer: ReturnType<typeof setInterval> | null = null;
+
+/** Жаңы заказ — кабыл алынганча же убакыт бүткөнчө кайталанып шыңгырайт */
+export function startOrderRing() {
+  stopOrderRing();
+  const ring = () => {
+    const ctx = getCtx();
+    if (ctx) {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      try { beepPattern(ctx); } catch {}
+    } else {
+      playOrderAlertSound();
+    }
+    try { navigator.vibrate?.([400, 150, 400]); } catch {}
+  };
+  ring();
+  ringTimer = setInterval(ring, 1600);
+}
+
+export function stopOrderRing() {
+  if (ringTimer) clearInterval(ringTimer);
+  ringTimer = null;
+  try { navigator.vibrate?.(0); } catch {}
 }

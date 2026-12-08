@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDriverStore } from '@/store/useDriverStore';
-import { playOrderAlertSound, playWelcomeSound } from '@/lib/sounds';
+import { playWelcomeSound, startOrderRing, stopOrderRing } from '@/lib/sounds';
 import { getOptionEmoji, getOptionLabel } from '@/lib/order-options';
 import api from '@/lib/axios';
 import { connectSocket } from '@/lib/socket';
@@ -36,38 +36,19 @@ export default function IncomingOrderOverlay() {
 
     const handleIncomingOrder = (order: any) => {
       if (order.assignedDriverId !== driverId) return;
+      // Диспетчер позывной менен берген заказ — водитель кайсы абалда болбосун көрсөтүлөт
+      const targeted = order.targetDriverId === driverId;
       // Don't accept orders when BUSY_PERSONAL
       const currentStatus = localStorage.getItem('ekidos-driver-line-status');
-      if (currentStatus === 'BUSY_PERSONAL') return;
+      if (currentStatus === 'BUSY_PERSONAL' && !targeted) return;
       // Don't accept orders when balance < 12
       const info = localStorage.getItem('driverInfo');
       const bal = info ? JSON.parse(info).balance : null;
-      if (bal !== null && bal < 12) return;
-      
+      if (bal !== null && bal < 12 && !targeted) return;
+
       setIncomingOrder(order);
       // Кайра туташканда сервер калган убакытты жиберет
       setIncomingTimer(Math.max(1, Math.min(20, Number(order.timeoutSeconds) || 20)));
-      // Play alert sound
-      playOrderAlertSound();
-      // Aggressive vibrate
-      if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500, 200, 500]);
-      // Alarm sound
-      try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          const osc = ctx.createOscillator();
-          osc.type = 'square';
-          osc.frequency.value = 800;
-          osc.connect(ctx.destination);
-          osc.start();
-          setTimeout(() => { osc.frequency.value = 1000; }, 300);
-          setTimeout(() => { osc.frequency.value = 1200; }, 600);
-          setTimeout(() => { osc.frequency.value = 800; }, 900);
-          setTimeout(() => { osc.frequency.value = 1200; }, 1200);
-          setTimeout(() => { osc.stop(); ctx.close(); }, 1500);
-        }
-      } catch {}
     };
 
     const handleExpired = () => {
@@ -111,6 +92,12 @@ export default function IncomingOrderOverlay() {
     setActiveOrder(order);
     setIncomingOrder(null);
     setIncomingTimer(0);
+    // Линияда эмес болсо (позывной менен берилген заказ) — линияга чыгарабыз, заказ карточкасы көрүнсүн
+    const store = useDriverStore.getState();
+    if (store.lineStatus !== 'ONLINE') {
+      store.setLineStatus('ONLINE');
+      connectSocket().emit('driver:status', { driverId, status: 'ONLINE' });
+    }
     if (pathname !== '/driver/dashboard') router.push('/driver/dashboard');
 
     try {
@@ -146,11 +133,14 @@ export default function IncomingOrderOverlay() {
     if (order && driverId) connectSocket().emit('order:reject', { orderId: order.id, driverId });
   };
 
-  // Заказ экраны ачык турганда колдонмо өзүнөн-өзү жаңыланбасын
+  // Заказ экраны ачык турганда: сигнал кайталанат жана колдонмо өзүнөн-өзү жаңыланбайт.
+  // Экран жабылганда (кабыл алды / баш тартты / убакыт бүттү) — сигнал токтойт.
   useEffect(() => {
     (window as any).__ekidosOfferOpen = !!incomingOrder;
-    return () => { (window as any).__ekidosOfferOpen = false; };
+    if (incomingOrder) startOrderRing();
+    else stopOrderRing();
   }, [incomingOrder]);
+  useEffect(() => () => { (window as any).__ekidosOfferOpen = false; stopOrderRing(); }, []);
 
   if (!incomingOrder) return null;
 

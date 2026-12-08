@@ -16,7 +16,7 @@ import { useTx } from '@/lib/tx';
 import { pushPermission, ensurePushSubscription, requestPushPermission, removePushSubscription } from '@/lib/push';
 import { connectSocket } from '@/lib/socket';
 import { toast } from 'sonner';
-import { playWelcomeSound, playClickSound, playOrderAlertSound } from '@/lib/sounds';
+import { playWelcomeSound, playClickSound, playOrderAlertSound, unlockAudio, isAudioUnlocked } from '@/lib/sounds';
 
 import api, { silentDriverRelogin } from '@/lib/axios';
 import { getToken, removeToken } from '@/lib/auth-token';
@@ -211,6 +211,19 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
   // Уведомление уруксаты: 'default' — сурала элек, 'granted', 'denied', 'unsupported'
   const [pushState, setPushState] = useState<string>('unsupported');
   const [pushHintHidden, setPushHintHidden] = useState(false);
+  // Браузер үндү экран бир жолу басылгандан кийин гана чыгарат (колдонмо кайра жүктөлсө — кайра басуу керек)
+  const [soundLocked, setSoundLocked] = useState(false);
+  useEffect(() => {
+    const check = () => setSoundLocked(!isAudioUnlocked());
+    check();
+    const onTap = () => { unlockAudio(); setTimeout(check, 50); };
+    document.addEventListener('pointerdown', onTap, true);
+    document.addEventListener('touchstart', onTap, true);
+    return () => {
+      document.removeEventListener('pointerdown', onTap, true);
+      document.removeEventListener('touchstart', onTap, true);
+    };
+  }, []);
 
   useEffect(() => {
     if (!authChecked) return;
@@ -700,6 +713,16 @@ export default function DriverDashboardLayout({ children }: { children: React.Re
             <X className="h-4 w-4" />
           </button>
         </div>
+      )}
+
+      {/* Үн өчүк — заказ келгенде шыңгырабайт. Бир басуу жетиштүү. */}
+      {soundLocked && lineStatus !== 'OFFLINE' && (
+        <button
+          onClick={() => { unlockAudio(); playWelcomeSound(); setSoundLocked(false); }}
+          className="fixed inset-x-3 bottom-20 z-[6000] flex h-16 items-center justify-center gap-3 rounded-2xl bg-yellow-400 text-lg font-black text-black shadow-2xl shadow-yellow-500/40 active:scale-95"
+        >
+          🔊 {tx('Нажмите — включить звук заказов', 'Басыңыз — заказдын үнүн күйгүзүү', 'Tap to turn on order sound')}
+        </button>
       )}
 
       {/* Content */}

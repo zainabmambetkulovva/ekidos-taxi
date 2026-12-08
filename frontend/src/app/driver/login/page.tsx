@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import api, { silentDriverRelogin } from '@/lib/axios';
 import { toast } from 'sonner';
 import { getToken, setToken, removeToken } from '@/lib/auth-token';
+import { useDriverStore } from '@/store/useDriverStore';
 
 export default function DriverLoginPage() {
   const router = useRouter();
@@ -77,6 +78,8 @@ export default function DriverLoginPage() {
       }
       setToken('driver', data.token);
       localStorage.setItem('driverInfo', JSON.stringify(data.driver));
+      // Кирген замат линияга чыгат — заказдар дароо келе баштайт (улгайган водительдер үчүн кошумча баскыч жок)
+      useDriverStore.getState().setLineStatus('ONLINE');
       toast.success(`Кош келиңиз, ${data.driver.firstName}!`);
       router.push('/driver/dashboard');
     } catch (error: any) {

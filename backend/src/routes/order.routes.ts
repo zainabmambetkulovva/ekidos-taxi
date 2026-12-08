@@ -396,7 +396,7 @@ router.post('/', async (req: Request, res: Response) => {
       if (targetDriver.status !== 'ONLINE') {
         io.to('admin-room').emit('notification', {
           title: '⚠️ Водитель онлайн эмес',
-          message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Линияга чыкканда ага гана жиберилет.`,
+          message: `#${order.orderNumber} → ${targetDriver.callsign} ${targetDriver.firstName} (${targetDriver.status}). Заказ ага жиберилди — телефонунда чыгат.`,
           type: 'warning',
         });
       } else {

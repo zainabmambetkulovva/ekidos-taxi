@@ -87,9 +87,10 @@ async function getBusyDriverIds(): Promise<Set<string>> {
 }
 
 async function getCandidates(order: any) {
-  const where: any = { status: 'ONLINE', accountStatus: 'ACTIVE' };
-  // Позывной менен берилген заказ — ошол водитель ГАНА
-  if (order.targetDriverId) where.id = order.targetDriverId;
+  // Позывной менен берилген заказ — ошол водитель ГАНА, линияда болбосо да (диспетчер аны тандады)
+  const where: any = order.targetDriverId
+    ? { id: order.targetDriverId, accountStatus: 'ACTIVE' }
+    : { status: 'ONLINE', accountStatus: 'ACTIVE' };
 
   const [drivers, busy] = await Promise.all([
     prisma.driver.findMany({

@@ -172,6 +172,7 @@ self.addEventListener('push', (event) => {
     tag: data.tag || 'order-notification',
     renotify: true,
     requireInteraction: true,
+    silent: false,
     timestamp: Date.now(),
     data: data,
   };
